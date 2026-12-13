@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-DATA_DIR = Path.home() / ".modbot"
+DATA_DIR = Path(os.getenv("MODBOT_CONFIG_DIR", str(Path.home() / ".modbot")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 if os.name == "posix":
     try:

@@ -1,4 +1,7 @@
 import asyncio
+import json
+import os
+from pathlib import Path
 import re
 import aiohttp
 import discord
@@ -6,12 +9,188 @@ from discord import app_commands
 from discord.ext import commands
 
 from modbot.database.models import get_guild_config
+from modbot.utils.modules import require_module_enabled
 from modbot.utils.permissions import require_master
+from modbot.utils.timezone import format_now, get_guild_timezone
 
 # IDs padrão de fallback (legado)
 DEFAULT_CANAL_RESPOSTAS_ID = 1562821067506982932
 DEFAULT_CANAL_RESULTADOS_ID = 1562820824602378263
 DEFAULT_CARGO_EQUIPE_ID = 1562855905953976472
+STAFF_RUNTIME_FILE = Path(os.getenv("MODBOT_DATA_DIR", "data")) / "staff_runtime.json"
+
+
+def _load_staff_runtime() -> dict:
+    if not STAFF_RUNTIME_FILE.exists():
+        return {}
+    try:
+        data = json.loads(STAFF_RUNTIME_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_staff_runtime(data: dict) -> None:
+    STAFF_RUNTIME_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STAFF_RUNTIME_FILE.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _get_guild_bucket(data: dict, guild_id: int) -> dict:
+    raw = data.get(str(guild_id))
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def get_staff_approved_role_id(guild_id: int) -> int | None:
+    bucket = _load_staff_runtime().get(str(guild_id), {})
+    raw = bucket.get("approved_role_id") if isinstance(bucket, dict) else None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.isdigit():
+        return int(raw)
+    return None
+
+
+DEFAULT_STAFF_PANEL_COLOR = 0xF1C40F
+DEFAULT_STAFF_PANEL_TEXT = (
+    "Você quer fazer parte da equipe de moderação e suporte?\n\n"
+    "**O que buscamos:**\n"
+    "🎯 Maturidade e responsabilidade\n"
+    "🛡️ Conhecimento de regras e comandos de administração\n"
+    "🎥 Facilidade em registrar provas (prints/vídeos)\n"
+    "🤝 Boa comunicação e postura respeitosa\n\n"
+    "**Como se candidatar:**\n"
+    "Clique no botão abaixo e responda o formulário. Um canal exclusivo será criado para você!\n\n"
+    "⚠️ Todas as perguntas são obrigatórias. Abusos resultarão em desclassificação."
+)
+
+
+def parse_staff_color(raw: str) -> int | None:
+    cleaned = raw.strip().lstrip("#")
+    if len(cleaned) != 6:
+        return None
+    try:
+        val = int(cleaned, 16)
+    except ValueError:
+        return None
+    return val if 0 <= val <= 0xFFFFFF else None
+
+
+def get_staff_panel_color(guild_id: int) -> int:
+    bucket = _load_staff_runtime().get(str(guild_id), {})
+    color = bucket.get("panel_color") if isinstance(bucket, dict) else None
+    return color if isinstance(color, int) and 0 <= color <= 0xFFFFFF else DEFAULT_STAFF_PANEL_COLOR
+
+
+def get_staff_panel_text(guild_id: int) -> str:
+    bucket = _load_staff_runtime().get(str(guild_id), {})
+    text = bucket.get("panel_text") if isinstance(bucket, dict) else None
+    return text.strip() if isinstance(text, str) and text.strip() else DEFAULT_STAFF_PANEL_TEXT
+
+
+def set_staff_panel_visual(guild_id: int, panel_color: int, panel_text: str) -> None:
+    data = _load_staff_runtime()
+    bucket = data.setdefault(str(guild_id), {})
+    bucket["panel_color"] = panel_color
+    if panel_text.strip():
+        bucket["panel_text"] = panel_text.strip()
+    else:
+        bucket.pop("panel_text", None)
+    _save_staff_runtime(data)
+
+
+def get_staff_questions(guild_id: int) -> list[str]:
+    bucket = _load_staff_runtime().get(str(guild_id), {})
+    qs = bucket.get("questions") if isinstance(bucket, dict) else None
+    if isinstance(qs, list):
+        cleaned = [str(q).strip() for q in qs if str(q).strip()]
+        if cleaned:
+            return cleaned
+    return list(PERGUNTAS)
+
+
+def save_staff_questions(guild_id: int, questions: list[str]) -> list[str]:
+    cleaned = [q.strip() for q in questions if q.strip()][:25]
+    data = _load_staff_runtime()
+    bucket = data.setdefault(str(guild_id), {})
+    bucket["questions"] = cleaned
+    _save_staff_runtime(data)
+    return cleaned
+
+
+def reset_staff_questions(guild_id: int) -> list[str]:
+    data = _load_staff_runtime()
+    bucket = data.get(str(guild_id))
+    if isinstance(bucket, dict) and "questions" in bucket:
+        bucket.pop("questions", None)
+        _save_staff_runtime(data)
+    return list(PERGUNTAS)
+
+
+def set_staff_approved_role_id(guild_id: int, role_id: int) -> None:
+    data = _load_staff_runtime()
+    bucket = _get_guild_bucket(data, guild_id)
+    bucket["approved_role_id"] = role_id
+    data[str(guild_id)] = bucket
+    _save_staff_runtime(data)
+
+
+def is_staff_form_open(guild_id: int) -> bool:
+    bucket = _load_staff_runtime().get(str(guild_id), {})
+    if isinstance(bucket, dict) and isinstance(bucket.get("form_open"), bool):
+        return bucket["form_open"]
+    return True
+
+
+def set_staff_form_open(guild_id: int, aberto: bool) -> bool:
+    data = _load_staff_runtime()
+    bucket = _get_guild_bucket(data, guild_id)
+    bucket["form_open"] = bool(aberto)
+    data[str(guild_id)] = bucket
+    _save_staff_runtime(data)
+    return bool(aberto)
+
+
+def _normalize_user_ids(raw: object) -> list[int]:
+    if not isinstance(raw, list):
+        return []
+    ids: list[int] = []
+    for item in raw:
+        if isinstance(item, int):
+            ids.append(item)
+        elif isinstance(item, str) and item.isdigit():
+            ids.append(int(item))
+    return ids
+
+
+def has_submitted_staff_form(guild_id: int, user_id: int) -> bool:
+    bucket = _load_staff_runtime().get(str(guild_id), {})
+    if not isinstance(bucket, dict):
+        return False
+    return user_id in _normalize_user_ids(bucket.get("submitted_users"))
+
+
+def add_submitted_staff_user(guild_id: int, user_id: int) -> None:
+    data = _load_staff_runtime()
+    bucket = _get_guild_bucket(data, guild_id)
+    submitted = _normalize_user_ids(bucket.get("submitted_users"))
+    if user_id not in submitted:
+        submitted.append(user_id)
+    bucket["submitted_users"] = submitted
+    data[str(guild_id)] = bucket
+    _save_staff_runtime(data)
+
+
+def clear_submitted_staff_users(guild_id: int) -> int:
+    data = _load_staff_runtime()
+    bucket = _get_guild_bucket(data, guild_id)
+    submitted = _normalize_user_ids(bucket.get("submitted_users"))
+    count = len(submitted)
+    bucket["submitted_users"] = []
+    data[str(guild_id)] = bucket
+    _save_staff_runtime(data)
+    return count
 
 PERGUNTAS = [
     "1️⃣ **Nome/Nick no Roblox (ou Nick Principal):**",
@@ -22,11 +201,10 @@ PERGUNTAS = [
     "6️⃣ **O que diferencia você dos outros candidatos?**",
     "7️⃣ **Como você reage em situações de conflito ou desrespeito às regras?**",
     "8️⃣ **De 0 a 10, qual seu nível de conhecimento sobre comandos de administração?** Cite alguns.",
-    "9️⃣ **Se um membro influente descumprir as regras, qual seria sua postura?**",
+    "9️⃣ **Se um influencer descumprir as regras, qual seria sua postura?**",
     "🔟 **Você tem facilidade em gravar provas (vídeos/prints) caso precise punir alguém?**",
     "1️⃣1️⃣ **Termo de Ciência:** *Estou ciente de que o cargo exige responsabilidade e que abusos de poder resultarão em remoção imediata.* Responda com **Sim** para confirmar.",
     "1️⃣2️⃣ **Compromisso:** *Comprometo-me a seguir o padrão de conduta e regras da equipe durante os eventos.* Responda com **Sim** para confirmar.",
-    "1️⃣3️⃣ **Contato (WhatsApp ou Discord alternativo):**",
 ]
 
 formularios_ativos: set[int] = set()
@@ -65,10 +243,35 @@ async def _extrair_membro_e_cargo(
         except discord.NotFound:
             membro = None
 
-    config = await get_guild_config(interaction.guild.id)
-    cargo_id = config.staff_team_role_id or DEFAULT_CARGO_EQUIPE_ID
+    cargo_id = get_staff_approved_role_id(interaction.guild.id)
     cargo = interaction.guild.get_role(cargo_id) if cargo_id else None
     return membro, cargo
+
+
+class AprovacaoStaffDMView(discord.ui.LayoutView):
+    """DM em Contêiner (Components V2) enviada ao candidato aprovado na Staff."""
+
+    def __init__(
+        self,
+        member_name: str,
+        guild_name: str,
+        role_name: str,
+        accent_color: int,
+        sent_time: str,
+    ) -> None:
+        super().__init__(timeout=None)
+        texto = (
+            f"# 🎉 Parabéns, {member_name}!\n\n"
+            f"Sua candidatura para a equipe de **{guild_name}** foi **aprovada**!"
+        )
+        self.add_item(
+            discord.ui.Container(
+                discord.ui.TextDisplay(texto),
+                discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
+                discord.ui.TextDisplay(f"-# Sistema de Formulário • {guild_name} • {sent_time}"),
+                accent_color=accent_color,
+            )
+        )
 
 
 class DecisaoCandidaturaView(discord.ui.View):
@@ -127,7 +330,9 @@ class DecisaoCandidaturaView(discord.ui.View):
         if not membro:
             return await interaction.response.send_message("❌ Candidato não encontrado no servidor.", ephemeral=True)
         if not cargo:
-            return await interaction.response.send_message("❌ Cargo da equipe não encontrado ou não configurado.", ephemeral=True)
+            return await interaction.response.send_message(
+                "❌ Cargo do Aprovado não encontrado ou não configurado em `/gerenciamento`.", ephemeral=True
+            )
 
         try:
             await membro.add_roles(cargo, reason=f"Candidatura de Staff aprovada por {interaction.user}")
@@ -161,8 +366,17 @@ class DecisaoCandidaturaView(discord.ui.View):
                 pass
 
         try:
+            tz = await get_guild_timezone(interaction.guild.id)
+            sent_time = format_now(tz, "%d/%m/%Y %H:%M")
+            panel_color = get_staff_panel_color(interaction.guild.id)
             await membro.send(
-                f"🎉 Parabéns! Sua candidatura para a equipe no servidor **{interaction.guild.name}** foi **aprovada**!"
+                view=AprovacaoStaffDMView(
+                    member_name=membro.display_name,
+                    guild_name=interaction.guild.name,
+                    role_name=cargo.name,
+                    accent_color=panel_color,
+                    sent_time=sent_time,
+                )
             )
             pv = "PV enviado com sucesso."
         except discord.Forbidden:
@@ -210,8 +424,10 @@ async def iniciar_entrevista_ticket(bot: commands.Bot, canal: discord.TextChanne
             f"Responda cada pergunta abaixo enviando uma mensagem neste canal. *(Digite `cancelar` a qualquer momento para encerrar)*."
         )
 
-        for idx, pergunta in enumerate(PERGUNTAS, start=1):
-            await canal.send(embed=discord.Embed(title=f"Pergunta {idx} de {len(PERGUNTAS)}", description=pergunta, color=discord.Color.gold()))
+        perguntas = get_staff_questions(canal.guild.id)
+        panel_color = get_staff_panel_color(canal.guild.id)
+        for idx, pergunta in enumerate(perguntas, start=1):
+            await canal.send(embed=discord.Embed(title=f"Pergunta {idx} de {len(perguntas)}", description=pergunta, color=panel_color))
             try:
                 msg = await bot.wait_for("message", timeout=600.0, check=check)
             except asyncio.TimeoutError:
@@ -259,6 +475,7 @@ async def iniciar_entrevista_ticket(bot: commands.Bot, canal: discord.TextChanne
 
             await canal_res.send(content=mencao, embed=ficha, view=DecisaoCandidaturaView(candidato_id=candidato.id))
 
+        add_submitted_staff_user(candidato.guild.id, candidato.id)
         await canal.send(f"✅ **Formulário concluído!** Suas respostas foram enviadas para a equipe de **{candidato.guild.name}**.\nEste canal será fechado automaticamente em 10 segundos.")
         await asyncio.sleep(10)
         await _excluir_canal(canal, "Formulário de candidatura concluído")
@@ -273,6 +490,18 @@ class BotaoCandidatar(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+        if not await require_module_enabled(interaction, "staff"):
+            return
+        if not is_staff_form_open(interaction.guild.id):
+            return await interaction.response.send_message(
+                "🔒 O recrutamento para a Staff está **encerrado** no momento.",
+                ephemeral=True,
+            )
+        if has_submitted_staff_form(interaction.guild.id, interaction.user.id):
+            return await interaction.response.send_message(
+                "Candidatura já enviada! Aguarde o retorno da equipe antes de tentar novamente.",
+                ephemeral=True,
+            )
         if interaction.user.id in formularios_ativos:
             return await interaction.response.send_message("⚠️ Você já possui um formulário de candidatura em andamento!", ephemeral=True)
 
@@ -310,19 +539,17 @@ class BotaoCandidatar(discord.ui.Button):
 
 
 class PainelStaffLayout(discord.ui.LayoutView):
-    def __init__(self, guild_name: str = "Nossa Comunidade") -> None:
+    def __init__(
+        self,
+        guild_name: str = "Nossa Comunidade",
+        custom_text: str | None = None,
+        accent_color: int = DEFAULT_STAFF_PANEL_COLOR,
+    ) -> None:
         super().__init__(timeout=None)
+        body = (custom_text or DEFAULT_STAFF_PANEL_TEXT).strip()
         texto = (
-            f"# 🏡 Candidatura para Staff — {guild_name}\n\n"
-            f"-# Você quer fazer parte da equipe de moderação e suporte de **{guild_name}**?\n\n"
-            "-# **O que buscamos:**\n"
-            "-# 🎯 Maturidade e responsabilidade\n"
-            "-# 🛡️ Conhecimento de regras e comandos de administração\n"
-            "-# 🎥 Facilidade em registrar provas (prints/vídeos)\n"
-            "-# 🤝 Boa comunicação e postura respeitosa\n\n"
-            "-# **Como se candidatar:**\n"
-            "-# Clique no botão abaixo e responda o formulário. Um canal exclusivo será criado para você!\n\n"
-            "-# ⚠️ Todas as perguntas são obrigatórias. Abusos resultarão em desclassificação.\n\n"
+            f"# 🛠️ Candidatura para Staff — {guild_name}\n\n"
+            f"{body}\n\n"
             f"-# {guild_name} • Processo Seletivo de Staff"
         )
         self.add_item(
@@ -330,8 +557,16 @@ class PainelStaffLayout(discord.ui.LayoutView):
                 discord.ui.TextDisplay(texto),
                 discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
                 discord.ui.ActionRow(BotaoCandidatar()),
-                accent_color=0xF1C40F,
+                accent_color=accent_color,
             )
+        )
+
+    @classmethod
+    def for_guild(cls, guild: discord.Guild) -> "PainelStaffLayout":
+        return cls(
+            guild.name,
+            custom_text=get_staff_panel_text(guild.id),
+            accent_color=get_staff_panel_color(guild.id),
         )
 
 
@@ -339,58 +574,64 @@ class Staff(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
 
-    @app_commands.command(name="cargo", description="Adiciona ou remove um cargo de um membro.")
-    @app_commands.describe(membro="Membro alvo", cargo="Cargo a alterar", acao="Adicionar ou remover", motivo="Motivo opcional")
-    @app_commands.choices(acao=[
-        app_commands.Choice(name="Promover (adicionar cargo)", value="add"),
-        app_commands.Choice(name="Rebaixar (remover cargo)", value="remove"),
-    ])
-    async def cargo(self, interaction: discord.Interaction, membro: discord.Member, cargo: discord.Role, acao: app_commands.Choice[str], motivo: str = "Não informado") -> None:
-        if not interaction.guild or not isinstance(interaction.user, discord.Member):
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
-        if not await require_master(interaction):
-            return
-        me = interaction.guild.me
-        if cargo.is_default() or cargo.managed or cargo >= me.top_role or membro.top_role >= me.top_role:
-            return await interaction.response.send_message("A hierarquia do bot não permite alterar esse cargo/membro.", ephemeral=True)
-        try:
-            if acao.value == "add":
-                await membro.add_roles(cargo, reason=f"{interaction.user}: {motivo[:300]}")
-                verb = "adicionado a"
-            else:
-                await membro.remove_roles(cargo, reason=f"{interaction.user}: {motivo[:300]}")
-                verb = "removido de"
-            await interaction.response.send_message(f"Cargo {cargo.mention} {verb} {membro.mention}. Motivo: {motivo[:300]}")
-            config = await get_guild_config(interaction.guild.id)
-            log = interaction.guild.get_channel(config.staff_log_channel_id) if config.staff_log_channel_id else None
-            if isinstance(log, discord.TextChannel):
-                await log.send(f"🎖️ **Cargo alterado**\nResponsável: {interaction.user.mention}\nMembro: {membro.mention}\nCargo: {cargo.mention}\nAção: {acao.name}\nMotivo: {motivo[:300]}")
-        except discord.Forbidden:
-            await interaction.response.send_message("Não tenho permissão para alterar esse cargo.", ephemeral=True)
-
     @app_commands.command(name="painel_staff", description="Envia o painel de candidatura para Staff no canal atual")
     async def painel_staff(self, interaction: discord.Interaction) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+        if not await require_module_enabled(interaction, "staff"):
+            return
         if not await require_master(interaction):
             return
         if not isinstance(interaction.channel, (discord.TextChannel, discord.Thread)):
             return await interaction.response.send_message("Não foi possível enviar o painel neste canal.", ephemeral=True)
         try:
-            await interaction.channel.send(view=PainelStaffLayout(interaction.guild.name))
+            await interaction.channel.send(view=PainelStaffLayout.for_guild(interaction.guild))
             await interaction.response.send_message("✅ Painel de candidatura enviado com sucesso neste canal!", ephemeral=True)
         except discord.Forbidden:
             await interaction.response.send_message("Não tenho permissão para enviar mensagens neste canal.", ephemeral=True)
 
-    @app_commands.command(name="reset_form_staff", description="Reseta todas as candidaturas (libera geral)")
+    @app_commands.command(
+        name="form_staff",
+        description="Abre ou fecha o formulário de recrutamento para Staff neste servidor",
+    )
+    @app_commands.default_permissions(administrator=True)
+    @app_commands.describe(aberto="True para abrir o formulário, False para fechar")
+    async def form_staff(self, interaction: discord.Interaction, aberto: bool) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+        if not await require_module_enabled(interaction, "staff"):
+            return
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message(
+                "❌ Apenas **Administradores** podem usar este comando.",
+                ephemeral=True,
+            )
+        status = set_staff_form_open(interaction.guild.id, aberto)
+        status_txt = "🟢 **ABERTO** (`True`)" if status else "🔴 **FECHADO** (`False`)"
+        await interaction.response.send_message(
+            f"📋 Formulário de recrutamento definido como: {status_txt}.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(
+        name="reset_form_staff",
+        description="Limpa a lista de quem já enviou a ficha e libera novas candidaturas",
+    )
+    @app_commands.default_permissions(administrator=True)
     async def reset_form_staff(self, interaction: discord.Interaction) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
-        if not await require_master(interaction):
+        if not await require_module_enabled(interaction, "staff"):
             return
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message(
+                "❌ Apenas **Administradores** podem usar este comando.",
+                ephemeral=True,
+            )
         await interaction.response.defer(ephemeral=True)
         ativos = len(formularios_ativos)
         formularios_ativos.clear()
+        enviados_limpos = clear_submitted_staff_users(interaction.guild.id)
         removidos = 0
         for canal in list(interaction.guild.text_channels):
             if canal.name.startswith("form-"):
@@ -399,7 +640,11 @@ class Staff(commands.Cog):
                     removidos += 1
                 except (discord.Forbidden, discord.NotFound):
                     pass
-        await interaction.followup.send(f"✅ Todas as candidaturas foram resetadas! ({ativos} bloqueio(s) limpo(s) e {removidos} canal(is) `#form-*` removido(s). Geral liberado!)", ephemeral=True)
+        await interaction.followup.send(
+            f"✅ Todas as candidaturas foram resetadas! "
+            f"({enviados_limpos} registro(s) de envio limpo(s), {ativos} bloqueio(s) ativo(s) limpo(s) e {removidos} canal(is) `#form-*` removido(s). Geral liberado!)",
+            ephemeral=True,
+        )
 
 
 async def setup(bot: commands.Bot) -> None:

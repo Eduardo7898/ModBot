@@ -25,6 +25,18 @@ class GuildConfig(Model):
     staff_team_role_id = fields.BigIntField(null=True)
     staff_form_category_id = fields.BigIntField(null=True)
     staff_roblox_enabled = fields.BooleanField(default=True)
+    timezone = fields.CharField(max_length=64, default="America/Sao_Paulo")
+    # Módulos ativáveis/desativáveis por servidor
+    mod_security_enabled = fields.BooleanField(default=True)
+    mod_tickets_enabled = fields.BooleanField(default=True)
+    mod_welcome_enabled = fields.BooleanField(default=True)
+    mod_voice_logs_enabled = fields.BooleanField(default=True)
+    mod_staff_enabled = fields.BooleanField(default=True)
+    mod_team_set_enabled = fields.BooleanField(default=True)
+    mod_presence_enabled = fields.BooleanField(default=True)
+    # Configurações do módulo de presença (Ponto)
+    presence_channel_id = fields.BigIntField(null=True)
+    presence_special_role_id = fields.BigIntField(null=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
@@ -65,6 +77,51 @@ class StaffTicketStat(Model):
         unique_together = (("guild_id", "staff_id"),)
 
 
+class PresenceMember(Model):
+    """Membro registrado no sistema de presença (ponto) por servidor."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    user_id = fields.BigIntField(index=True)
+    username = fields.CharField(max_length=255)
+    nick = fields.CharField(max_length=255)
+    registered_at = fields.DateField()
+
+    class Meta:
+        table = "presence_members"
+        unique_together = (("guild_id", "user_id"),)
+
+
+class PresenceRecord(Model):
+    """Registro diário de ponto (presença) de um membro."""
+
+    id = fields.IntField(primary_key=True)
+    date = fields.DateField(index=True)
+    member = fields.ForeignKeyField(
+        "models.PresenceMember",
+        related_name="records",
+        on_delete=fields.CASCADE,
+    )
+    checked_in_at = fields.DatetimeField()
+
+    class Meta:
+        table = "presence_records"
+        unique_together = (("date", "member"),)
+
+
+class PresenceMetadata(Model):
+    """Metadados do sistema de presença por servidor (ex.: última verificação)."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    key = fields.CharField(max_length=255)
+    value = fields.DatetimeField()
+
+    class Meta:
+        table = "presence_metadata"
+        unique_together = (("guild_id", "key"),)
+
+
 async def get_guild_config(guild_id: int) -> GuildConfig:
     """Retorna a configuração da guilda, criando-a se ainda não existir."""
     config, _ = await GuildConfig.get_or_create(guild_id=guild_id)
@@ -92,6 +149,16 @@ _ALLOWED_FIELDS = frozenset(
         "staff_team_role_id",
         "staff_form_category_id",
         "staff_roblox_enabled",
+        "timezone",
+        "mod_security_enabled",
+        "mod_tickets_enabled",
+        "mod_welcome_enabled",
+        "mod_voice_logs_enabled",
+        "mod_staff_enabled",
+        "mod_team_set_enabled",
+        "mod_presence_enabled",
+        "presence_channel_id",
+        "presence_special_role_id",
     }
 )
 

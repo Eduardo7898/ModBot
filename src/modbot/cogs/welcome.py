@@ -3,6 +3,7 @@ from discord.ext import commands
 
 from modbot.cogs.management import get_welcome_visual_settings
 from modbot.database.models import get_guild_config
+from modbot.utils.modules import is_module_enabled
 
 
 class Welcome(commands.Cog):
@@ -12,6 +13,8 @@ class Welcome(commands.Cog):
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
         if member.bot:
+            return
+        if not await is_module_enabled(member.guild.id, "welcome"):
             return
 
         config = await get_guild_config(member.guild.id)
@@ -74,6 +77,8 @@ class Welcome(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member) -> None:
+        if not await is_module_enabled(member.guild.id, "welcome"):
+            return
         config = await get_guild_config(member.guild.id)
         channel = (
             member.guild.get_channel(config.leave_channel_id)

@@ -17,7 +17,7 @@ import secrets
 import uuid
 from pathlib import Path
 
-CONFIG_DIR = Path.home() / ".modbot"
+CONFIG_DIR = Path(os.getenv("MODBOT_CONFIG_DIR", str(Path.home() / ".modbot")))
 CONFIG_FILE = CONFIG_DIR / "config.enc"
 SEED_FILE = CONFIG_DIR / ".device_seed"
 

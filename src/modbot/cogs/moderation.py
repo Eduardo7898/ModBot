@@ -1,16 +1,44 @@
+import asyncio
+from collections import defaultdict, deque
+from datetime import timedelta
+import time
+
 import discord
-from discord import app_commands
 from discord.ext import commands
 
-from modbot.database.models import get_guild_config, update_guild_config
-from modbot.utils.permissions import require_master
+from modbot.database.models import get_guild_config
+from modbot.utils.modules import is_module_enabled
+from modbot.utils.timezone import format_now, get_guild_timezone
+
+SPAM_MAX_MESSAGES = 5
+SPAM_WINDOW_SECONDS = 5.0
+SPAM_REPEAT_COUNT = 3
+SPAM_REPEAT_WINDOW_SECONDS = 10.0
+SPAM_TIMEOUT_MINUTES = 30
 
 
 class Moderation(commands.Cog):
-    """Cog de moderação e proteção Anti-Raid unificada."""
+    """Cog de moderação, proteção Anti-Raid (Anti-Bot) e Anti-Spam."""
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+        self._antispam_cache: dict[int, tuple[bool, int | None]] = {}
+        self._spam_history: dict[tuple[int, int], deque[tuple[float, str, discord.Message]]] = defaultdict(deque)
+        self._spam_strikes: dict[tuple[int, int], int] = {}
+        self._spam_locks: dict[tuple[int, int], asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    def invalidate_guild_cache(self, guild_id: int) -> None:
+        self._antispam_cache.pop(guild_id, None)
+
+    async def _get_antispam_settings(self, guild_id: int) -> tuple[bool, int | None]:
+        if guild_id in self._antispam_cache:
+            return self._antispam_cache[guild_id]
+        config = await get_guild_config(guild_id)
+        security_enabled = bool(getattr(config, "mod_security_enabled", True))
+        antispam_enabled = security_enabled and bool(getattr(config, "anti_spam_enabled", True))
+        settings = (antispam_enabled, getattr(config, "master_role_id", None))
+        self._antispam_cache[guild_id] = settings
+        return settings
 
     async def _get_log_channel(self, guild: discord.Guild) -> discord.TextChannel | None:
         config = await get_guild_config(guild.id)
@@ -25,6 +53,8 @@ class Moderation(commands.Cog):
             return
 
         guild = member.guild
+        if not await is_module_enabled(guild.id, "security"):
+            return
         config = await get_guild_config(guild.id)
 
         if not config or not getattr(config, "raid_protection_enabled", True):
@@ -42,14 +72,12 @@ class Moderation(commands.Cog):
         except (discord.Forbidden, discord.HTTPException):
             pass
 
-        # Verifica se o autor da adição possui autorização (Dono, Admin ou Cargo Master)
+        # Verifica se o autor da adição possui autorização (apenas Dono ou Cargo Master)
         if added_by:
             if added_by.id == guild.owner_id:
                 return
 
             if isinstance(added_by, discord.Member):
-                if added_by.guild_permissions.administrator:
-                    return
                 if config.master_role_id and any(r.id == config.master_role_id for r in added_by.roles):
                     return
 
@@ -76,7 +104,8 @@ class Moderation(commands.Cog):
         # 3. Envia o alerta para o canal de logs Anti-Raid
         log_channel = await self._get_log_channel(guild)
         if log_channel:
-            timestamp_str = now.strftime("%d/%m/%Y %H:%M")
+            tz = await get_guild_timezone(guild.id)
+            timestamp_str = format_now(tz, "%d/%m/%Y %H:%M")
             adder_text = added_by.mention if added_by else "Não identificado (verifique Audit Logs)"
             punish_text = "O usuário perdeu seus cargos." if roles_stripped else "Nenhum cargo foi retirado (Modo apenas expulsar)."
 
@@ -100,57 +129,136 @@ class Moderation(commands.Cog):
             except discord.HTTPException:
                 pass
 
-    @app_commands.command(name="protecao", description="Configura a proteção Anti-Raid do servidor.")
-    @app_commands.describe(
-        ativado="Ativa ou desativa a proteção Anti-Raid",
-        modo_punicao="Modo de punição para quem adiciona bots não autorizados",
-    )
-    @app_commands.choices(
-        modo_punicao=[
-            app_commands.Choice(name="Expulsar bot e retirar cargos do autor", value="strip_roles"),
-            app_commands.Choice(name="Apenas expulsar o bot (sem retirar cargos)", value="kick_only"),
-        ]
-    )
-    async def protecao(
+    async def _delete_spam_messages(self, channel: discord.abc.Messageable, messages: list[discord.Message]) -> None:
+        unique_msgs = list({msg.id: msg for msg in messages}.values())
+        if not unique_msgs:
+            return
+        if len(unique_msgs) > 1 and isinstance(channel, (discord.TextChannel, discord.Thread)):
+            try:
+                await channel.delete_messages(unique_msgs, reason="Anti-Spam: Remoção automática de spam/flood.")
+                return
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        for msg in unique_msgs:
+            try:
+                await msg.delete()
+            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+                pass
+
+    async def _apply_antispam_punishment(
         self,
-        interaction: discord.Interaction,
-        ativado: bool | None = None,
-        modo_punicao: app_commands.Choice[str] | None = None,
-    ) -> None:
-        if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
-        if not await require_master(interaction):
+        member: discord.Member,
+        guild: discord.Guild,
+        master_role_id: int | None,
+    ) -> str:
+        """Aplica punição na ocorrência 2/2 e retorna a descrição do resultado."""
+        if member.bot:
+            try:
+                await member.kick(reason="Anti-Spam: Bot reincidente (2/2) em spam/flood.")
+                return "foi **expulso do servidor**."
+            except (discord.Forbidden, discord.HTTPException):
+                return "teve as mensagens de spam removidas (não foi possível expulsar o bot)."
+
+        if member.id == guild.owner_id:
+            return "teve as mensagens de spam removidas (não foi possível aplicar timeout)."
+
+        is_admin = member.guild_permissions.administrator
+        has_master = bool(master_role_id and any(r.id == master_role_id for r in member.roles))
+        roles_stripped = False
+
+        if is_admin or has_master:
+            try:
+                cargos_para_manter = [
+                    r for r in member.roles
+                    if r.is_default() or r.managed or (guild.me is not None and r >= guild.me.top_role)
+                ]
+                if len(cargos_para_manter) < len(member.roles):
+                    await member.edit(
+                        roles=cargos_para_manter,
+                        reason="Anti-Spam: Remoção de cargos para aplicação de timeout (2/2).",
+                    )
+                    roles_stripped = True
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+        try:
+            await member.timeout(
+                timedelta(minutes=SPAM_TIMEOUT_MINUTES),
+                reason="Anti-Spam: Reincidência (2/2) de spam/flood.",
+            )
+            if roles_stripped:
+                return f"teve os cargos removidos e recebeu um **timeout de {SPAM_TIMEOUT_MINUTES} minutos**."
+            return f"recebeu um **timeout de {SPAM_TIMEOUT_MINUTES} minutos**."
+        except (discord.Forbidden, discord.HTTPException):
+            return "teve as mensagens de spam removidas (não foi possível aplicar timeout)."
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        if not message.guild or not self.bot.user or message.author.id == self.bot.user.id:
+            return
+        antispam_enabled, master_role_id = await self._get_antispam_settings(message.guild.id)
+        if not antispam_enabled:
             return
 
-        config = await get_guild_config(interaction.guild.id)
-        updates: dict[str, object] = {}
+        key = (message.guild.id, message.author.id)
+        async with self._spam_locks[key]:
+            now_mono = time.monotonic()
+            history = self._spam_history[key]
+            normalized = message.content.strip().lower()
+            history.append((now_mono, normalized, message))
 
-        if ativado is not None:
-            updates["raid_protection_enabled"] = ativado
-        if modo_punicao is not None:
-            updates["antiraid_punish_mode"] = modo_punicao.value
+            while history and (now_mono - history[0][0]) > SPAM_REPEAT_WINDOW_SECONDS:
+                history.popleft()
 
-        if updates:
-            config = await update_guild_config(interaction.guild.id, **updates)
+            recent_burst = [item for item in history if (now_mono - item[0]) <= SPAM_WINDOW_SECONDS]
+            repeated_msgs = [item for item in history if normalized and item[1] == normalized]
 
-        status_str = "🟢 Ativada" if config.raid_protection_enabled else "🔴 Desativada"
-        punish_desc = (
-            "Expulsar bot e retirar cargos"
-            if config.antiraid_punish_mode == "strip_roles"
-            else "Apenas expulsar o bot"
-        )
+            is_burst = len(recent_burst) >= SPAM_MAX_MESSAGES
+            is_repeat = bool(normalized) and len(repeated_msgs) >= SPAM_REPEAT_COUNT
+            if not (is_burst or is_repeat):
+                return
 
-        embed = discord.Embed(
-            title="🛡️ Configurações de Proteção Anti-Raid",
-            color=discord.Color.green() if config.raid_protection_enabled else discord.Color.red(),
-        )
-        embed.add_field(name="Status da Proteção", value=status_str, inline=True)
-        embed.add_field(name="Modo de Punição", value=punish_desc, inline=True)
-        canal_log = f"<#{config.antiraid_channel_id}>" if config.antiraid_channel_id else "`Não configurado`"
-        embed.add_field(name="Canal de Alertas", value=canal_log, inline=False)
-        embed.set_footer(text="Use /gerenciamento para configurar os canais de logs.")
+            to_delete = [item[2] for item in (recent_burst if is_burst else repeated_msgs)]
+            history.clear()
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+            strikes = self._spam_strikes.get(key, 0) + 1
+            self._spam_strikes[key] = 1 if strikes == 1 else 0
+
+        await self._delete_spam_messages(message.channel, to_delete)
+
+        tz = await get_guild_timezone(message.guild.id)
+        timestamp_str = format_now(tz, "%d/%m/%Y %H:%M")
+
+        if strikes == 1:
+            embed = discord.Embed(
+                title="🚫 Aviso de Anti-Spam (1/2)",
+                description=(
+                    f"{message.author.mention}, você está enviando mensagens repetidas ou em excesso muito rápido.\n"
+                    f"Reduza o ritmo agora ou na próxima ocorrência (**2/2**) você receberá um "
+                    f"**timeout de {SPAM_TIMEOUT_MINUTES} minutos**."
+                ),
+                color=discord.Color.red(),
+            )
+        else:
+            if isinstance(message.author, discord.Member):
+                punish_detail = await self._apply_antispam_punishment(message.author, message.guild, master_role_id)
+            else:
+                punish_detail = "teve as mensagens de spam removidas (não foi possível aplicar timeout)."
+
+            embed = discord.Embed(
+                title="⛔ Punição de Anti-Spam (2/2)",
+                description=(
+                    f"{message.author.mention} continuou enviando mensagens repetidas ou em excesso "
+                    f"após o aviso e {punish_detail}"
+                ),
+                color=discord.Color.red(),
+            )
+
+        embed.set_footer(text=f"Sistema de Segurança • {timestamp_str}")
+        try:
+            await message.channel.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=True))
+        except (discord.Forbidden, discord.HTTPException):
+            pass
 
 
 async def setup(bot: commands.Bot) -> None:

@@ -10,6 +10,7 @@ from typing import Annotated, Optional
 
 import discord
 import typer
+from dotenv import load_dotenv
 
 from modbot.bot import ModBot
 from modbot.utils.crypto import (
@@ -33,7 +34,11 @@ REPO_URL = "https://github.com/Eduardo7898/ModBot.git"
 
 def start_bot() -> None:
     """Verifica credenciais, configura logs e inicia o bot diretamente."""
-    token = load_token()
+    env_file = os.getenv("MODBOT_ENV_FILE", ".env")
+    if os.path.exists(env_file):
+        load_dotenv(env_file, override=False)
+
+    token = (os.getenv("DISCORD_TOKEN") or os.getenv("MODBOT_TOKEN") or "").strip() or load_token()
     if not token:
         typer.secho(
             "❌ Nenhum token do Discord encontrado ou configurado.",

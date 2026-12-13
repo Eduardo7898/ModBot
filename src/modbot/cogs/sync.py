@@ -16,12 +16,12 @@ class Sync(commands.Cog):
         description="Sincroniza os comandos de barra (Administrador ou Cargo Master).",
     )
     @app_commands.describe(
-        escopo="Sincronizar apenas neste servidor (rápido) ou globalmente."
+        escopo="Sincronizar globalmente (limpa duplicados do servidor) ou apenas limpar duplicados."
     )
     async def sync_commands(
         self,
         interaction: discord.Interaction,
-        escopo: Literal["servidor_atual", "global"] = "servidor_atual",
+        escopo: Literal["global", "limpar_duplicados", "servidor_atual"] = "global",
     ):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message(
@@ -45,10 +45,19 @@ class Sync(commands.Cog):
                 await interaction.followup.send(
                     f"✅ {len(synced)} comandos sincronizados neste servidor!"
                 )
+            elif escopo == "limpar_duplicados":
+                self.bot.tree.clear_commands(guild=interaction.guild)
+                await self.bot.tree.sync(guild=interaction.guild)
+                await interaction.followup.send(
+                    "🧹 Comandos duplicados deste servidor foram removidos! "
+                    "Agora apenas os comandos globais serão exibidos."
+                )
             else:
+                self.bot.tree.clear_commands(guild=interaction.guild)
+                await self.bot.tree.sync(guild=interaction.guild)
                 synced = await self.bot.tree.sync()
                 await interaction.followup.send(
-                    f"🌐 {len(synced)} comandos sincronizados globalmente! "
+                    f"🌐 {len(synced)} comandos sincronizados globalmente e duplicados do servidor limpos! "
                     "(Pode levar alguns minutos para propagar)."
                 )
         except Exception as exc:

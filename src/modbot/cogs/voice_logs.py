@@ -5,6 +5,7 @@ import discord
 from discord.ext import commands
 
 from modbot.database.models import get_guild_config
+from modbot.utils.modules import is_module_enabled
 
 
 class VoiceLogs(commands.Cog):
@@ -63,6 +64,8 @@ class VoiceLogs(commands.Cog):
         after: discord.VoiceState,
     ) -> None:
         if member.bot:
+            return
+        if not await is_module_enabled(member.guild.id, "voice_logs"):
             return
 
         # Ignora alterações de mute, deaf e streaming

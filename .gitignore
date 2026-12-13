@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .env
+.env.*
 .venv/
 venv/
 db.sqlite3
@@ -8,3 +9,4 @@ modbot.db
 *.db
 .ruff_cache
 data/
+instances/
