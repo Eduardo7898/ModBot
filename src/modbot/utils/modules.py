@@ -107,7 +107,9 @@ async def get_all_module_states(guild_id: int) -> dict[str, bool]:
     return {mod.key: get_module_state_from_config(config, mod.key) for mod in MODULES}
 
 
-async def require_module_enabled(interaction: discord.Interaction, module_key: str) -> bool:
+async def require_module_enabled(
+    interaction: discord.Interaction, module_key: str
+) -> bool:
     """Garante que o módulo esteja ativo; caso contrário responde ao usuário e retorna False."""
     if not interaction.guild:
         return False

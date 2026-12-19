@@ -20,6 +20,8 @@ class GuildConfig(Model):
     anti_spam_enabled = fields.BooleanField(default=True)
     welcome_embed_color = fields.IntField(null=True)
     welcome_banner_url = fields.TextField(null=True)
+    leave_embed_color = fields.IntField(null=True)
+    leave_banner_url = fields.TextField(null=True)
     staff_answers_channel_id = fields.BigIntField(null=True)
     staff_results_channel_id = fields.BigIntField(null=True)
     staff_team_role_id = fields.BigIntField(null=True)
@@ -37,6 +39,28 @@ class GuildConfig(Model):
     # Configurações do módulo de presença (Ponto)
     presence_channel_id = fields.BigIntField(null=True)
     presence_special_role_id = fields.BigIntField(null=True)
+    # Configurações do Sistema de Staff e Bate-Ponto Roblox (categoria Presença)
+    timesheet_panel_channel_id = fields.BigIntField(null=True)
+    timesheet_panel_message_id = fields.BigIntField(null=True)
+    staff_reg_channel_id = fields.BigIntField(null=True)
+    roblox_entry_log_channel_id = fields.BigIntField(null=True)
+    roblox_exit_log_channel_id = fields.BigIntField(null=True)
+    timesheet_admin_log_channel_id = fields.BigIntField(null=True)
+    timesheet_role_id = fields.BigIntField(null=True)
+    staff_assigned_role_id = fields.BigIntField(null=True)
+    timesheet_panel_title = fields.CharField(max_length=256, null=True)
+    timesheet_panel_desc = fields.TextField(null=True)
+    timesheet_panel_instructions = fields.TextField(null=True)
+    timesheet_panel_color = fields.IntField(null=True)
+    staff_reg_color = fields.IntField(null=True)
+    staff_reg_text = fields.TextField(null=True)
+    roblox_entry_color = fields.IntField(null=True)
+    roblox_exit_color = fields.IntField(null=True)
+    roblox_map_name = fields.CharField(max_length=128, null=True)
+    roblox_place_id = fields.BigIntField(null=True)
+    roblox_api_secret = fields.CharField(max_length=128, null=True)
+    roblox_tolerance_seconds = fields.IntField(default=120)
+    setup_completed = fields.BooleanField(default=False)
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
@@ -122,6 +146,122 @@ class PresenceMetadata(Model):
         unique_together = (("guild_id", "key"),)
 
 
+class StaffMember(Model):
+    """Cadastro oficial de funcionários Staff autorizados para bate-ponto por servidor."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    discord_user_id = fields.BigIntField(index=True)
+    team_or_role = fields.CharField(max_length=128)
+    registered_by_id = fields.BigIntField(null=True)
+    active = fields.BooleanField(default=True, index=True)
+    registered_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "staff_members"
+        unique_together = (("guild_id", "discord_user_id"),)
+
+
+class RobloxLink(Model):
+    """Vinculação verificada entre conta Discord e conta Roblox por servidor."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    discord_user_id = fields.BigIntField(index=True)
+    roblox_user_id = fields.BigIntField(index=True)
+    roblox_username = fields.CharField(max_length=64)
+    roblox_display_name = fields.CharField(max_length=64, null=True)
+    verified = fields.BooleanField(default=True)
+    linked_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "roblox_links"
+        unique_together = (
+            ("guild_id", "discord_user_id"),
+            ("guild_id", "roblox_user_id"),
+        )
+
+
+class WorkShift(Model):
+    """Sessão de expediente (entrada, pausas e saída) por servidor."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    discord_user_id = fields.BigIntField(index=True)
+    roblox_user_id = fields.BigIntField(null=True, index=True)
+    roblox_username = fields.CharField(max_length=64, null=True)
+    map_name = fields.CharField(max_length=128, null=True)
+    clock_in_at = fields.DatetimeField(index=True)
+    clock_out_at = fields.DatetimeField(null=True)
+    total_connected_seconds = fields.IntField(default=0)
+    total_paused_seconds = fields.IntField(default=0)
+    effective_worked_seconds = fields.IntField(default=0)
+    status = fields.CharField(
+        max_length=16, default="open", index=True
+    )  # open, paused, closed
+    source = fields.CharField(max_length=24, default="roblox")
+    last_place_id = fields.BigIntField(null=True)
+    log_channel_id = fields.BigIntField(null=True)
+    log_message_id = fields.BigIntField(null=True)
+
+    class Meta:
+        table = "work_shifts"
+
+
+class WorkPause(Model):
+    """Registro individual de pausa vinculada a uma sessão de expediente."""
+
+    id = fields.IntField(primary_key=True)
+    shift = fields.ForeignKeyField(
+        "models.WorkShift",
+        related_name="pauses",
+        on_delete=fields.CASCADE,
+    )
+    pause_start_at = fields.DatetimeField()
+    pause_end_at = fields.DatetimeField(null=True)
+    duration_seconds = fields.IntField(default=0)
+    pause_type = fields.CharField(max_length=16, default="manual")  # manual, auto
+
+    class Meta:
+        table = "work_pauses"
+
+
+class RobloxPresenceEvent(Model):
+    """Fila/registro idempotente de eventos de presença recebidos do Roblox."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    event_id = fields.CharField(max_length=128)
+    roblox_user_id = fields.BigIntField(index=True)
+    action = fields.CharField(max_length=16)  # join, leave, pause, resume
+    place_id = fields.BigIntField(null=True)
+    occurred_at = fields.DatetimeField(index=True)
+    processed = fields.BooleanField(default=False, index=True)
+    error_type = fields.CharField(
+        max_length=32, null=True
+    )  # network_error, api_error, real_leave
+    error_message = fields.TextField(null=True)
+    received_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "roblox_presence_events"
+        unique_together = (("guild_id", "event_id"),)
+
+
+class AdminAuditLog(Model):
+    """Registro de ações administrativas do sistema de Staff e Bate-Ponto."""
+
+    id = fields.IntField(primary_key=True)
+    guild_id = fields.BigIntField(index=True)
+    actor_id = fields.BigIntField(index=True)
+    action = fields.CharField(max_length=64)
+    details = fields.TextField()
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "timesheet_admin_logs"
+
+
 async def get_guild_config(guild_id: int) -> GuildConfig:
     """Retorna a configuração da guilda, criando-a se ainda não existir."""
     config, _ = await GuildConfig.get_or_create(guild_id=guild_id)
@@ -144,6 +284,8 @@ _ALLOWED_FIELDS = frozenset(
         "anti_spam_enabled",
         "welcome_embed_color",
         "welcome_banner_url",
+        "leave_embed_color",
+        "leave_banner_url",
         "staff_answers_channel_id",
         "staff_results_channel_id",
         "staff_team_role_id",
@@ -159,6 +301,27 @@ _ALLOWED_FIELDS = frozenset(
         "mod_presence_enabled",
         "presence_channel_id",
         "presence_special_role_id",
+        "timesheet_panel_channel_id",
+        "timesheet_panel_message_id",
+        "staff_reg_channel_id",
+        "roblox_entry_log_channel_id",
+        "roblox_exit_log_channel_id",
+        "timesheet_admin_log_channel_id",
+        "timesheet_role_id",
+        "staff_assigned_role_id",
+        "timesheet_panel_title",
+        "timesheet_panel_desc",
+        "timesheet_panel_instructions",
+        "timesheet_panel_color",
+        "staff_reg_color",
+        "staff_reg_text",
+        "roblox_entry_color",
+        "roblox_exit_color",
+        "roblox_map_name",
+        "roblox_place_id",
+        "roblox_api_secret",
+        "roblox_tolerance_seconds",
+        "setup_completed",
     }
 )
 

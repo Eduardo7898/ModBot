@@ -38,7 +38,9 @@ def start_bot() -> None:
     if os.path.exists(env_file):
         load_dotenv(env_file, override=False)
 
-    token = (os.getenv("DISCORD_TOKEN") or os.getenv("MODBOT_TOKEN") or "").strip() or load_token()
+    token = (
+        os.getenv("DISCORD_TOKEN") or os.getenv("MODBOT_TOKEN") or ""
+    ).strip() or load_token()
     if not token:
         typer.secho(
             "❌ Nenhum token do Discord encontrado ou configurado.",
@@ -57,8 +59,20 @@ def start_bot() -> None:
     )
     typer.secho("🚀 Iniciando ModBot...", fg=typer.colors.GREEN, bold=True)
 
+    is_primary = os.getenv("MODBOT_IS_PRIMARY", "1").strip() not in (
+        "0",
+        "false",
+        "False",
+    )
+    instance_id = (os.getenv("MODBOT_INSTANCE_ID") or "").strip() or None
+    instance_name = (os.getenv("MODBOT_INSTANCE_NAME") or "").strip() or None
+
     async def _runner() -> None:
-        async with ModBot() as bot:
+        async with ModBot(
+            is_primary=is_primary,
+            instance_id=instance_id,
+            instance_name=instance_name,
+        ) as bot:
             await bot.start(token)
 
     try:

@@ -89,7 +89,9 @@ async def _ensure_member(
     return member
 
 
-async def _register_attendance(member: PresenceMember, dt: datetime, tz: ZoneInfo) -> bool:
+async def _register_attendance(
+    member: PresenceMember, dt: datetime, tz: ZoneInfo
+) -> bool:
     local_date = dt.astimezone(tz).date() if dt.tzinfo else dt.date()
     try:
         await PresenceRecord.create(member=member, date=local_date, checked_in_at=dt)
@@ -102,7 +104,9 @@ async def _register_attendance(member: PresenceMember, dt: datetime, tz: ZoneInf
 
 
 async def _get_last_verification(guild_id: int) -> datetime | None:
-    meta = await PresenceMetadata.get_or_none(guild_id=guild_id, key="last_verification")
+    meta = await PresenceMetadata.get_or_none(
+        guild_id=guild_id, key="last_verification"
+    )
     return meta.value if meta else None
 
 
@@ -117,7 +121,9 @@ async def _set_last_verification(guild_id: int, value: datetime) -> None:
 class PaginationView(discord.ui.View):
     """Paginação de relatórios de presença."""
 
-    def __init__(self, pages: list[discord.Embed], owner_id: int, timeout: float = 180) -> None:
+    def __init__(
+        self, pages: list[discord.Embed], owner_id: int, timeout: float = 180
+    ) -> None:
         super().__init__(timeout=timeout)
         self.pages = pages
         self.owner_id = owner_id
@@ -138,18 +144,26 @@ class PaginationView(discord.ui.View):
         return True
 
     @discord.ui.button(label="◀", style=discord.ButtonStyle.secondary)
-    async def prev_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def prev_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
         if self.current > 0:
             self.current -= 1
             self._update_buttons()
-            await interaction.response.edit_message(embed=self.pages[self.current], view=self)
+            await interaction.response.edit_message(
+                embed=self.pages[self.current], view=self
+            )
 
     @discord.ui.button(label="▶", style=discord.ButtonStyle.secondary)
-    async def next_btn(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+    async def next_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ) -> None:
         if self.current < len(self.pages) - 1:
             self.current += 1
             self._update_buttons()
-            await interaction.response.edit_message(embed=self.pages[self.current], view=self)
+            await interaction.response.edit_message(
+                embed=self.pages[self.current], view=self
+            )
 
 
 class Presence(commands.Cog):
@@ -178,12 +192,19 @@ class Presence(commands.Cog):
             if db_m.user_id not in server_member_ids:
                 await db_m.delete()
 
-        since_when = await _get_last_verification(guild.id) or (datetime.now(tz) - timedelta(days=7))
+        since_when = await _get_last_verification(guild.id) or (
+            datetime.now(tz) - timedelta(days=7)
+        )
         new_records = 0
         report_details: list[str] = []
 
-        async for msg in channel.history(after=since_when, limit=300, oldest_first=True):
-            if msg.author.bot or msg.content.strip().lower() not in {"!ponto", "!checkin"}:
+        async for msg in channel.history(
+            after=since_when, limit=300, oldest_first=True
+        ):
+            if msg.author.bot or msg.content.strip().lower() not in {
+                "!ponto",
+                "!checkin",
+            }:
                 continue
             if msg.author.id not in server_member_ids:
                 continue
@@ -218,7 +239,9 @@ class Presence(commands.Cog):
             try:
                 await channel.send(embed=embed)
             except discord.Forbidden:
-                _log.warning("Sem permissão para enviar relatório offline em %s", guild.id)
+                _log.warning(
+                    "Sem permissão para enviar relatório offline em %s", guild.id
+                )
 
         await _set_last_verification(guild.id, datetime.now(tz))
         return new_records
@@ -233,7 +256,9 @@ class Presence(commands.Cog):
             try:
                 await self.sync_guild_history(guild)
             except Exception as exc:
-                _log.exception("Erro na recuperação de presença da guild %s: %s", guild.id, exc)
+                _log.exception(
+                    "Erro na recuperação de presença da guild %s: %s", guild.id, exc
+                )
 
     @commands.command(name="ponto", aliases=["checkin"])
     @commands.cooldown(1, 5, commands.BucketType.user)
@@ -290,9 +315,15 @@ class Presence(commands.Cog):
         success_embed.set_thumbnail(url=ctx.author.display_avatar.url)
         success_embed.set_footer(text="Sistema de Presença • ModBot")
         success_embed.add_field(name="👤 Membro", value=ctx.author.mention, inline=True)
-        success_embed.add_field(name="🏷️ Apelido", value=ctx.author.display_name, inline=True)
-        success_embed.add_field(name="📅 Data", value=now.strftime("%d/%m/%Y"), inline=True)
-        success_embed.add_field(name="⏰ Horário", value=now.strftime("%H:%M:%S"), inline=True)
+        success_embed.add_field(
+            name="🏷️ Apelido", value=ctx.author.display_name, inline=True
+        )
+        success_embed.add_field(
+            name="📅 Data", value=now.strftime("%d/%m/%Y"), inline=True
+        )
+        success_embed.add_field(
+            name="⏰ Horário", value=now.strftime("%H:%M:%S"), inline=True
+        )
 
         await ctx.message.reply(embed=success_embed)
 
@@ -306,7 +337,9 @@ class Presence(commands.Cog):
             app_commands.Choice(name="Últimos 30 dias", value="30days"),
         ]
         q = current.lower()
-        return [op for op in options if q in op.name.lower() or q in op.value.lower()][:25]
+        return [op for op in options if q in op.name.lower() or q in op.value.lower()][
+            :25
+        ]
 
     @app_commands.command(
         name="presenca",
@@ -326,7 +359,9 @@ class Presence(commands.Cog):
         periodo: str = "all",
     ) -> None:
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
         if not await require_module_enabled(interaction, "presence"):
             return
 
@@ -362,9 +397,13 @@ class Presence(commands.Cog):
         await interaction.response.defer(ephemeral=is_ephemeral)
 
         if usuario is None:
-            await self._send_general_report(interaction, label_period, periodo, target_dates, config, tz)
+            await self._send_general_report(
+                interaction, label_period, periodo, target_dates, config, tz
+            )
         else:
-            await self._send_individual_report(interaction, usuario, label_period, periodo, target_dates)
+            await self._send_individual_report(
+                interaction, usuario, label_period, periodo, target_dates
+            )
 
     async def _send_general_report(
         self,
@@ -397,18 +436,25 @@ class Presence(commands.Cog):
             await interaction.followup.send(embed=embed, ephemeral=False)
             return
 
-        query = PresenceRecord.filter(member__guild_id=guild.id).prefetch_related("member")
+        query = PresenceRecord.filter(member__guild_id=guild.id).prefetch_related(
+            "member"
+        )
         if period != "all" and days_to_check:
             query = query.filter(date__in=days_to_check)
         records = await query.all()
 
         attendance_map: dict[date, dict[int, datetime]] = {}
         for rec in records:
-            attendance_map.setdefault(rec.date, {})[rec.member.user_id] = rec.checked_in_at
+            attendance_map.setdefault(rec.date, {})[rec.member.user_id] = (
+                rec.checked_in_at
+            )
 
         special_role_id = config.presence_special_role_id
         sorted_days = sorted(days_to_check, reverse=True)
-        day_chunks = [sorted_days[i : i + DAYS_PER_PAGE] for i in range(0, len(sorted_days), DAYS_PER_PAGE)]
+        day_chunks = [
+            sorted_days[i : i + DAYS_PER_PAGE]
+            for i in range(0, len(sorted_days), DAYS_PER_PAGE)
+        ]
         total_pages = len(day_chunks)
         pages: list[discord.Embed] = []
 
@@ -442,7 +488,9 @@ class Presence(commands.Cog):
 
                 present_text = "\n".join(present) if present else "Nenhum registro."
                 absent_text = "\n".join(absent) if absent else "Nenhuma ausência."
-                field_value = f"**Presentes:**\n{present_text}\n\n**Ausentes:**\n{absent_text}"
+                field_value = (
+                    f"**Presentes:**\n{present_text}\n\n**Ausentes:**\n{absent_text}"
+                )
                 embed.add_field(
                     name=f"📅 {day.strftime('%d/%m/%Y')}",
                     value=_truncate_text(field_value),
@@ -467,17 +515,23 @@ class Presence(commands.Cog):
         dates: list[date],
     ) -> None:
         assert interaction.guild is not None
-        member = await PresenceMember.get_or_none(guild_id=interaction.guild.id, user_id=user.id)
+        member = await PresenceMember.get_or_none(
+            guild_id=interaction.guild.id, user_id=user.id
+        )
         if not member:
             total_days, checkins = 0, 0
         else:
             if period != "all" and dates:
                 total_days = len([d for d in dates if d >= member.registered_at])
             else:
-                distinct_days = await PresenceRecord.filter(
-                    member__guild_id=interaction.guild.id,
-                    date__gte=member.registered_at,
-                ).distinct().values_list("date", flat=True)
+                distinct_days = (
+                    await PresenceRecord.filter(
+                        member__guild_id=interaction.guild.id,
+                        date__gte=member.registered_at,
+                    )
+                    .distinct()
+                    .values_list("date", flat=True)
+                )
                 total_days = len(distinct_days)
 
             q = Q(member=member)
@@ -494,9 +548,15 @@ class Presence(commands.Cog):
             color=COLOR_INFO,
         )
         embed.set_thumbnail(url=user.display_avatar.url)
-        embed.add_field(name="✅ Dias Presentes", value=f"`{checkins} dia(s)`", inline=True)
-        embed.add_field(name="❌ Dias Ausentes", value=f"`{absences} dia(s)`", inline=True)
-        embed.add_field(name="📈 Taxa de Presença", value=f"`{rate:.1f}%`", inline=False)
+        embed.add_field(
+            name="✅ Dias Presentes", value=f"`{checkins} dia(s)`", inline=True
+        )
+        embed.add_field(
+            name="❌ Dias Ausentes", value=f"`{absences} dia(s)`", inline=True
+        )
+        embed.add_field(
+            name="📈 Taxa de Presença", value=f"`{rate:.1f}%`", inline=False
+        )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(
@@ -506,7 +566,9 @@ class Presence(commands.Cog):
     @app_commands.guild_only()
     async def presenca_ranking(self, interaction: discord.Interaction) -> None:
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
         if not await require_module_enabled(interaction, "presence"):
             return
 
@@ -523,14 +585,18 @@ class Presence(commands.Cog):
             f"{podium.get(pos, '🔹')} `{pos:02d}#` **{m.nick or m.username}** — `{m.qty} ponto(s)`"
             for pos, m in enumerate(members, start=1)
         ]
-        ranking_text = "\n".join(lines) if lines else "Nenhum registro de presença ainda."
+        ranking_text = (
+            "\n".join(lines) if lines else "Nenhum registro de presença ainda."
+        )
 
         embed = discord.Embed(
             title="🏆 Ranking de Presença",
             description="Classificação dos membros com maior número de pontos registrados:",
             color=COLOR_SUCCESS,
         )
-        embed.add_field(name="Colocação", value=_truncate_text(ranking_text), inline=False)
+        embed.add_field(
+            name="Colocação", value=_truncate_text(ranking_text), inline=False
+        )
         embed.set_footer(text="Sistema de Presença • ModBot")
         await interaction.followup.send(embed=embed, ephemeral=True)
 

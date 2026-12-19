@@ -11,6 +11,7 @@ from modbot.cogs.tickets import (
     get_ticket_options,
     get_ticket_panel_color,
     get_ticket_panel_desc,
+    parse_ticket_color,
     save_runtime_settings,
     save_ticket_options,
     slugify_ticket_value,
@@ -20,7 +21,13 @@ if TYPE_CHECKING:
     from .management import ManagementPanelView
 
 
-class TicketPanelVisualModal(discord.ui.Modal, title="Editar Texto Central do Painel"):
+class TicketPanelVisualModal(discord.ui.Modal, title="Editar Texto e Cor do Painel"):
+    color_input = discord.ui.TextInput(
+        label="Cor do Painel (HEX)",
+        placeholder="Ex: #F1C40F ou F1C40F",
+        required=True,
+        max_length=12,
+    )
     text_input = discord.ui.TextInput(
         label="Texto Central do Painel",
         placeholder="Digite o texto central do painel...",
@@ -32,14 +39,22 @@ class TicketPanelVisualModal(discord.ui.Modal, title="Editar Texto Central do Pa
     def __init__(self, parent_view: ManagementPanelView, guild_id: int) -> None:
         super().__init__()
         self.parent_view = parent_view
+        self.color_input.default = f"#{get_ticket_panel_color(guild_id):06X}"
         desc = get_ticket_panel_desc(guild_id)
         self.text_input.default = desc if desc.strip() else DEFAULT_PANEL_DESC
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if not interaction.guild:
             return
+        parsed_color = parse_ticket_color(self.color_input.value)
+        if parsed_color is None:
+            return await interaction.response.send_message(
+                "⚠️ Cor inválida. Use um código hexadecimal como `#F1C40F` ou `F1C40F`.",
+                ephemeral=True,
+            )
         save_runtime_settings(
             interaction.guild.id,
+            panel_color=parsed_color,
             panel_desc=self.text_input.value.strip(),
         )
         await interaction.response.defer()

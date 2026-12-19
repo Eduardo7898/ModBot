@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import re
 import os
+import re
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlparse
@@ -16,7 +16,9 @@ from discord.ext import commands
 
 from modbot.utils.timezone import format_now, get_guild_timezone
 
-SUGGESTIONS_RUNTIME_FILE = Path(os.getenv("MODBOT_DATA_DIR", "data")) / "suggestions_runtime.json"
+SUGGESTIONS_RUNTIME_FILE = (
+    Path(os.getenv("MODBOT_DATA_DIR", "data")) / "suggestions_runtime.json"
+)
 
 DEFAULT_COLOR = 0x5865F2
 
@@ -81,10 +83,9 @@ def _load_runtime() -> dict:
 
 
 def _save_runtime(data: dict) -> None:
-    SUGGESTIONS_RUNTIME_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SUGGESTIONS_RUNTIME_FILE.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    from modbot.utils.json_store import atomic_write_json
+
+    atomic_write_json(SUGGESTIONS_RUNTIME_FILE, data)
 
 
 def _parse_optional_int(value: object) -> int | None:
@@ -115,7 +116,11 @@ def get_guild_suggestion_config(guild_id: int) -> dict:
     button_label = str(bucket.get("button_label") or defaults["button_label"])[:80]
 
     banner_raw = bucket.get("banner_url")
-    banner_url = str(banner_raw).strip() if isinstance(banner_raw, str) and banner_raw.strip() else None
+    banner_url = (
+        str(banner_raw).strip()
+        if isinstance(banner_raw, str) and banner_raw.strip()
+        else None
+    )
 
     published = bucket.get("published_panels")
     published_panels = dict(published) if isinstance(published, dict) else {}
@@ -181,10 +186,14 @@ def record_music_vote(
     msg_votes = dict(raw_msg) if isinstance(raw_msg, dict) else {}
 
     approve_ids = [
-        uid for uid in (_parse_optional_int(x) for x in msg_votes.get("approve", [])) if uid is not None
+        uid
+        for uid in (_parse_optional_int(x) for x in msg_votes.get("approve", []))
+        if uid is not None
     ]
     reject_ids = [
-        uid for uid in (_parse_optional_int(x) for x in msg_votes.get("reject", [])) if uid is not None
+        uid
+        for uid in (_parse_optional_int(x) for x in msg_votes.get("reject", []))
+        if uid is not None
     ]
 
     if user_id in approve_ids or user_id in reject_ids:
@@ -227,7 +236,9 @@ async def fetch_music_metadata(url: str) -> dict[str, str | None]:
                 track_match = re.search(r"/track/(\d+)", parsed.path)
                 if track_match:
                     track_id = track_match.group(1)
-                    async with session.get(f"https://api.deezer.com/track/{track_id}") as resp:
+                    async with session.get(
+                        f"https://api.deezer.com/track/{track_id}"
+                    ) as resp:
                         if resp.status == 200:
                             data = await resp.json()
                             result["title"] = data.get("title")
@@ -236,7 +247,9 @@ async def fetch_music_metadata(url: str) -> dict[str, str | None]:
                                 result["author"] = artist.get("name")
                             album = data.get("album")
                             if isinstance(album, dict):
-                                result["thumbnail"] = album.get("cover_medium") or album.get("cover")
+                                result["thumbnail"] = album.get(
+                                    "cover_medium"
+                                ) or album.get("cover")
                 if not result["title"]:
                     async with session.get(
                         "https://api.deezer.com/oembed",
@@ -306,7 +319,10 @@ def is_valid_music_url(url: str) -> bool:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return False
     host = parsed.netloc.lower().split(":")[0]
-    return any(host == allowed or host.endswith(f".{allowed}") for allowed in ALLOWED_MUSIC_HOSTS)
+    return any(
+        host == allowed or host.endswith(f".{allowed}")
+        for allowed in ALLOWED_MUSIC_HOSTS
+    )
 
 
 def build_panel_embed(guild: discord.Guild, config: dict) -> discord.Embed:
@@ -347,9 +363,13 @@ class MusicaVotacaoView(discord.ui.View):
         self.aprovar_btn.label = f"✅ Aprovar ({approve_count})"
         self.recusar_btn.label = f"❌ Recusar ({reject_count})"
 
-    async def _handle_vote(self, interaction: discord.Interaction, approve: bool) -> None:
+    async def _handle_vote(
+        self, interaction: discord.Interaction, approve: bool
+    ) -> None:
         if not interaction.guild or not interaction.message:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
 
         voted, approve_count, reject_count = record_music_vote(
             interaction.guild.id,
@@ -365,11 +385,15 @@ class MusicaVotacaoView(discord.ui.View):
 
         tz = await get_guild_timezone(interaction.guild.id)
         horario = format_now(tz, fmt="%d/%m/%Y %H:%M:%S")
-        updated_view = MusicaVotacaoView(approve_count=approve_count, reject_count=reject_count)
+        updated_view = MusicaVotacaoView(
+            approve_count=approve_count, reject_count=reject_count
+        )
 
         if interaction.message.embeds:
             embed = interaction.message.embeds[0].copy()
-            embed.set_footer(text=f"{interaction.guild.name} • Último voto às {horario}")
+            embed.set_footer(
+                text=f"{interaction.guild.name} • Último voto às {horario}"
+            )
             await interaction.response.edit_message(embed=embed, view=updated_view)
         else:
             await interaction.response.edit_message(view=updated_view)
@@ -416,7 +440,9 @@ class MusicaSugestaoModal(discord.ui.Modal, title="🎵 Sugestão de Música"):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
 
         link = self.link_musica.value.strip()
         if not is_valid_music_url(link):
@@ -442,7 +468,11 @@ class MusicaSugestaoModal(discord.ui.Modal, title="🎵 Sugestão de Música"):
             color=discord.Color(self.color),
             timestamp=discord.utils.utcnow(),
         )
-        avatar = interaction.user.display_avatar.url if interaction.user.display_avatar else None
+        avatar = (
+            interaction.user.display_avatar.url
+            if interaction.user.display_avatar
+            else None
+        )
         embed.set_author(name=interaction.user.display_name, icon_url=avatar)
         if meta.get("thumbnail"):
             embed.set_thumbnail(url=meta["thumbnail"])
@@ -492,7 +522,9 @@ class GeralSugestaoModal(discord.ui.Modal, title="💡 Enviar Sugestão"):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
 
         canal = interaction.guild.get_channel(self.target_channel_id)
         if not isinstance(canal, (discord.TextChannel, discord.Thread)):
@@ -507,7 +539,11 @@ class GeralSugestaoModal(discord.ui.Modal, title="💡 Enviar Sugestão"):
             color=discord.Color(self.color),
             timestamp=discord.utils.utcnow(),
         )
-        avatar = interaction.user.display_avatar.url if interaction.user.display_avatar else None
+        avatar = (
+            interaction.user.display_avatar.url
+            if interaction.user.display_avatar
+            else None
+        )
         embed.set_author(name=interaction.user.display_name, icon_url=avatar)
         embed.add_field(
             name="👤 Enviado por",
@@ -536,7 +572,9 @@ class BotaoSugestao(
 ):
     """Botão persistente do painel de sugestões publicado."""
 
-    def __init__(self, panel_type: str, button_style: discord.ButtonStyle, label: str) -> None:
+    def __init__(
+        self, panel_type: str, button_style: discord.ButtonStyle, label: str
+    ) -> None:
         self.panel_type = panel_type
         super().__init__(
             discord.ui.Button(
@@ -562,16 +600,21 @@ class BotaoSugestao(
 
     async def callback(self, interaction: discord.Interaction) -> None:
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
 
         config = get_guild_suggestion_config(interaction.guild.id)
         published_meta = None
         if interaction.message:
-            published_meta = config.get("published_panels", {}).get(str(interaction.message.id))
+            published_meta = config.get("published_panels", {}).get(
+                str(interaction.message.id)
+            )
 
         panel_type = (
             published_meta.get("type")
-            if isinstance(published_meta, dict) and published_meta.get("type") in TYPE_DEFAULTS
+            if isinstance(published_meta, dict)
+            and published_meta.get("type") in TYPE_DEFAULTS
             else self.panel_type
         )
         target_channel_id = (
@@ -594,15 +637,21 @@ class BotaoSugestao(
             )
 
         if panel_type == "musica":
-            await interaction.response.send_modal(MusicaSugestaoModal(target_channel_id, color))
+            await interaction.response.send_modal(
+                MusicaSugestaoModal(target_channel_id, color)
+            )
         else:
-            await interaction.response.send_modal(GeralSugestaoModal(target_channel_id, color))
+            await interaction.response.send_modal(
+                GeralSugestaoModal(target_channel_id, color)
+            )
 
 
 class PainelPublicadoView(discord.ui.View):
     def __init__(self, panel_type: str, color: int, button_label: str) -> None:
         super().__init__(timeout=None)
-        self.add_item(BotaoSugestao(panel_type, color_to_button_style(color), button_label))
+        self.add_item(
+            BotaoSugestao(panel_type, color_to_button_style(color), button_label)
+        )
 
 
 class EditarTextoModal(discord.ui.Modal, title="✏️ Editar Texto do Painel"):
@@ -801,7 +850,9 @@ class ConfigPainelView(discord.ui.View):
         choice = select.values[0]
         config = get_guild_suggestion_config(interaction.guild.id)
         if choice == "custom_hex":
-            return await interaction.response.send_modal(CorHexModal(self, config["color"]))
+            return await interaction.response.send_modal(
+                CorHexModal(self, config["color"])
+            )
         if choice in COLOR_PRESETS:
             config["color"] = COLOR_PRESETS[choice][1]
             save_guild_suggestion_config(interaction.guild.id, config)
@@ -843,7 +894,9 @@ class ConfigPainelView(discord.ui.View):
         save_guild_suggestion_config(interaction.guild.id, config)
         await self.refresh(interaction)
 
-    @discord.ui.button(label="✏️ Editar texto", style=discord.ButtonStyle.secondary, row=4)
+    @discord.ui.button(
+        label="✏️ Editar texto", style=discord.ButtonStyle.secondary, row=4
+    )
     async def editar_texto_btn(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
@@ -859,9 +912,13 @@ class ConfigPainelView(discord.ui.View):
         if not interaction.guild:
             return
         config = get_guild_suggestion_config(interaction.guild.id)
-        await interaction.response.send_modal(BannerModal(self, config.get("banner_url")))
+        await interaction.response.send_modal(
+            BannerModal(self, config.get("banner_url"))
+        )
 
-    @discord.ui.button(label="Publicar painel", style=discord.ButtonStyle.primary, emoji="🚀", row=4)
+    @discord.ui.button(
+        label="Publicar painel", style=discord.ButtonStyle.primary, emoji="🚀", row=4
+    )
     async def publicar_btn(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
@@ -888,7 +945,9 @@ class ConfigPainelView(discord.ui.View):
             )
 
         embed = build_panel_embed(interaction.guild, config)
-        view = PainelPublicadoView(config["type"], config["color"], config["button_label"])
+        view = PainelPublicadoView(
+            config["type"], config["color"], config["button_label"]
+        )
 
         try:
             msg = await canal_publicar.send(embed=embed, view=view)
@@ -924,7 +983,9 @@ class Suggestions(commands.Cog):
     @app_commands.default_permissions(administrator=True)
     async def painel_sugestoes(self, interaction: discord.Interaction) -> None:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
         if not interaction.user.guild_permissions.administrator:
             return await interaction.response.send_message(
                 "❌ Apenas **Administradores** podem usar este comando.",

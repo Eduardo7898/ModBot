@@ -106,8 +106,7 @@ class VoiceLogs(commands.Cog):
                 minutes, seconds = divmod(remainder, 60)
 
                 duration = (
-                    f"\n⏱️ **Tempo na call:** "
-                    f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+                    f"\n⏱️ **Tempo na call:** {hours:02d}:{minutes:02d}:{seconds:02d}"
                 )
 
             description = (

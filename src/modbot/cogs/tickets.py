@@ -10,14 +10,16 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from modbot.database.models import GuildConfig, StaffTicketStat, Ticket, get_guild_config
+from modbot.database.models import StaffTicketStat, Ticket, get_guild_config
 from modbot.utils.modules import is_module_enabled, require_module_enabled
 from modbot.utils.timezone import format_now, get_guild_timezone
 
 FEEDBACK_COLOR = 0xF1C40F
 PANEL_COLOR = 0xF1C40F
 RANKING_COLOR = 16766208
-RUNTIME_CONFIG_FILE = Path(os.getenv("MODBOT_DATA_DIR", "data")) / "ticket_panel_runtime.json"
+RUNTIME_CONFIG_FILE = (
+    Path(os.getenv("MODBOT_DATA_DIR", "data")) / "ticket_panel_runtime.json"
+)
 
 DEFAULT_PANEL_TITLE = "Central de Atendimento e Suporte"
 DEFAULT_PANEL_DESC = (
@@ -33,10 +35,30 @@ DEFAULT_PANEL_DESC = (
 DEFAULT_PANEL_FOOTER = "Sistema de Atendimento • Todos os direitos reservados."
 
 TICKET_TYPES = [
-    discord.SelectOption(label="Financeiro", value="financeiro", emoji="💠", description="Assuntos financeiros, VIP ou compras"),
-    discord.SelectOption(label="Parcerias", value="parcerias", emoji="🤝", description="Propostas de colaboração e eventos"),
-    discord.SelectOption(label="Dúvidas", value="duvidas", emoji="❓", description="Esclarecimento e orientação geral"),
-    discord.SelectOption(label="Denúncia", value="denuncia", emoji="🆘", description="Reportar jogadores ou condutas"),
+    discord.SelectOption(
+        label="Financeiro",
+        value="financeiro",
+        emoji="💠",
+        description="Assuntos financeiros, VIP ou compras",
+    ),
+    discord.SelectOption(
+        label="Parcerias",
+        value="parcerias",
+        emoji="🤝",
+        description="Propostas de colaboração e eventos",
+    ),
+    discord.SelectOption(
+        label="Dúvidas",
+        value="duvidas",
+        emoji="❓",
+        description="Esclarecimento e orientação geral",
+    ),
+    discord.SelectOption(
+        label="Denúncia",
+        value="denuncia",
+        emoji="🆘",
+        description="Reportar jogadores ou condutas",
+    ),
 ]
 
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
@@ -95,7 +117,9 @@ def save_runtime_settings(guild_id: int, **updates: object) -> dict:
     return current
 
 
-def set_ticket_type_category(guild_id: int, ticket_type: str, category_id: int | None) -> None:
+def set_ticket_type_category(
+    guild_id: int, ticket_type: str, category_id: int | None
+) -> None:
     current = get_runtime_settings(guild_id)
     cats = dict(current.get("ticket_categories", {}))
     if category_id:
@@ -106,10 +130,30 @@ def set_ticket_type_category(guild_id: int, ticket_type: str, category_id: int |
 
 
 DEFAULT_TICKET_OPTIONS: list[dict[str, str]] = [
-    {"value": "financeiro", "label": "Financeiro", "emoji": "💠", "description": "Assuntos financeiros, VIP ou compras"},
-    {"value": "parcerias", "label": "Parcerias", "emoji": "🤝", "description": "Propostas de colaboração e eventos"},
-    {"value": "duvidas", "label": "Dúvidas", "emoji": "❓", "description": "Esclarecimento e orientação geral"},
-    {"value": "denuncia", "label": "Denúncia", "emoji": "🆘", "description": "Reportar jogadores ou condutas"},
+    {
+        "value": "financeiro",
+        "label": "Financeiro",
+        "emoji": "💠",
+        "description": "Assuntos financeiros, VIP ou compras",
+    },
+    {
+        "value": "parcerias",
+        "label": "Parcerias",
+        "emoji": "🤝",
+        "description": "Propostas de colaboração e eventos",
+    },
+    {
+        "value": "duvidas",
+        "label": "Dúvidas",
+        "emoji": "❓",
+        "description": "Esclarecimento e orientação geral",
+    },
+    {
+        "value": "denuncia",
+        "label": "Denúncia",
+        "emoji": "🆘",
+        "description": "Reportar jogadores ou condutas",
+    },
 ]
 
 
@@ -131,7 +175,9 @@ def get_ticket_panel_color(guild_id: int) -> int:
 
 def get_ticket_panel_desc(guild_id: int) -> str:
     desc = get_runtime_settings(guild_id).get("panel_desc")
-    return desc.strip() if isinstance(desc, str) and desc.strip() else DEFAULT_PANEL_DESC
+    return (
+        desc.strip() if isinstance(desc, str) and desc.strip() else DEFAULT_PANEL_DESC
+    )
 
 
 def get_ticket_options(guild_id: int) -> list[dict[str, str]]:
@@ -162,8 +208,14 @@ def save_ticket_options(guild_id: int, options: list[dict[str, str]]) -> None:
     save_runtime_settings(guild_id, ticket_options=options[:25])
 
 
-def build_ticket_select_options(guild_id: int | None = None) -> list[discord.SelectOption]:
-    items = get_ticket_options(guild_id) if guild_id else [dict(o) for o in DEFAULT_TICKET_OPTIONS]
+def build_ticket_select_options(
+    guild_id: int | None = None,
+) -> list[discord.SelectOption]:
+    items = (
+        get_ticket_options(guild_id)
+        if guild_id
+        else [dict(o) for o in DEFAULT_TICKET_OPTIONS]
+    )
     result: list[discord.SelectOption] = []
     for item in items[:25]:
         emoji = item.get("emoji") or None
@@ -202,7 +254,9 @@ async def record_ticket_claim(guild_id: int, staff_id: int) -> None:
     await stat.save(update_fields=["atendimentos"])
 
 
-async def record_ticket_rating(guild_id: int, staff_id: int | None, rating: int) -> None:
+async def record_ticket_rating(
+    guild_id: int, staff_id: int | None, rating: int
+) -> None:
     if not staff_id:
         return
     stat, _ = await StaffTicketStat.get_or_create(guild_id=guild_id, staff_id=staff_id)
@@ -237,12 +291,16 @@ async def build_ranking_embed(guild_id: int) -> discord.Embed:
 
     tz = await get_guild_timezone(guild_id)
     now = format_now(tz, "%H:%M")
-    embed = discord.Embed(title="🏆 RANKING DA STAFF", description=desc, color=RANKING_COLOR)
+    embed = discord.Embed(
+        title="🏆 RANKING DA STAFF", description=desc, color=RANKING_COLOR
+    )
     embed.set_footer(text=f"Última Atualização • {now}")
     return embed
 
 
-async def _get_text_channel(bot: commands.Bot, channel_id: int | None) -> discord.TextChannel | None:
+async def _get_text_channel(
+    bot: commands.Bot, channel_id: int | None
+) -> discord.TextChannel | None:
     if not channel_id:
         return None
     ch = bot.get_channel(channel_id)
@@ -254,7 +312,9 @@ async def _get_text_channel(bot: commands.Bot, channel_id: int | None) -> discor
     return ch if isinstance(ch, discord.TextChannel) else None
 
 
-async def sync_ranking_channel(bot: commands.Bot, guild_id: int, force_new: bool = False) -> discord.Message | None:
+async def sync_ranking_channel(
+    bot: commands.Bot, guild_id: int, force_new: bool = False
+) -> discord.Message | None:
     runtime = get_runtime_settings(guild_id)
     target_channel_id = _parse_id(runtime.get("ranking_channel_id"))
     if not target_channel_id:
@@ -288,7 +348,9 @@ def _has_support_role(member: discord.Member, role_id: int | None) -> bool:
     return bool(role_id and any(r.id == role_id for r in member.roles))
 
 
-def _is_staff(member: discord.Member, role_id: int | None, opener_id: int | None = None) -> bool:
+def _is_staff(
+    member: discord.Member, role_id: int | None, opener_id: int | None = None
+) -> bool:
     if member.bot or (opener_id is not None and member.id == opener_id):
         return False
     return bool(
@@ -299,7 +361,11 @@ def _is_staff(member: discord.Member, role_id: int | None, opener_id: int | None
 
 
 def _next_ticket_number(category: discord.CategoryChannel) -> int:
-    nums = [int(m.group(1)) for ch in category.text_channels if (m := re.match(r"^ticket-(\d+)", ch.name))]
+    nums = [
+        int(m.group(1))
+        for ch in category.text_channels
+        if (m := re.match(r"^ticket-(\d+)", ch.name))
+    ]
     return (max(nums) + 1) if nums else 1
 
 
@@ -308,10 +374,15 @@ def _parse_topic(topic: str | None) -> tuple[int | None, int | None]:
         return None, None
     opener = re.search(r"\((\d{17,20})\)", topic)
     staff = re.search(r"staff:(\d{17,20})", topic)
-    return (int(opener.group(1)) if opener else None, int(staff.group(1)) if staff else None)
+    return (
+        int(opener.group(1)) if opener else None,
+        int(staff.group(1)) if staff else None,
+    )
 
 
-async def _set_claimed_staff(channel: discord.TextChannel, staff: discord.Member) -> None:
+async def _set_claimed_staff(
+    channel: discord.TextChannel, staff: discord.Member
+) -> None:
     base = re.sub(r"\s*\|\s*staff:\d{17,20}", "", channel.topic or "").strip(" |")
     new_topic = f"{base} | staff:{staff.id}" if base else f"staff:{staff.id}"
     try:
@@ -321,21 +392,32 @@ async def _set_claimed_staff(channel: discord.TextChannel, staff: discord.Member
 
 
 async def _find_staff(
-    channel: discord.TextChannel, role_id: int | None, opener_id: int | None, closer: discord.Member
+    channel: discord.TextChannel,
+    role_id: int | None,
+    opener_id: int | None,
+    closer: discord.Member,
 ) -> discord.Member | None:
     _, claimed_id = _parse_topic(channel.topic)
-    if claimed_id and (claimed := channel.guild.get_member(claimed_id)) and not claimed.bot:
+    if (
+        claimed_id
+        and (claimed := channel.guild.get_member(claimed_id))
+        and not claimed.bot
+    ):
         return claimed
     try:
         async for msg in channel.history(limit=100):
-            if isinstance(msg.author, discord.Member) and _is_staff(msg.author, role_id, opener_id):
+            if isinstance(msg.author, discord.Member) and _is_staff(
+                msg.author, role_id, opener_id
+            ):
                 return msg.author
     except discord.HTTPException:
         pass
     return closer if _is_staff(closer, role_id, opener_id) else None
 
 
-async def _resolve_user(client: discord.Client, guild: discord.Guild, user_id: int) -> discord.User | discord.Member | None:
+async def _resolve_user(
+    client: discord.Client, guild: discord.Guild, user_id: int
+) -> discord.User | discord.Member | None:
     if member := guild.get_member(user_id):
         return member
     try:
@@ -372,10 +454,16 @@ def _ticket_overwrites(
     overwrites: dict[discord.abc.Snowflake, discord.PermissionOverwrite] = {
         guild.default_role: discord.PermissionOverwrite(view_channel=False),
         opener: discord.PermissionOverwrite(
-            view_channel=True, send_messages=True, read_message_history=True, attach_files=True
+            view_channel=True,
+            send_messages=True,
+            read_message_history=True,
+            attach_files=True,
         ),
         guild.me: discord.PermissionOverwrite(
-            view_channel=True, send_messages=True, manage_channels=True, read_message_history=True
+            view_channel=True,
+            send_messages=True,
+            manage_channels=True,
+            read_message_history=True,
         ),
     }
     if support_role:
@@ -401,7 +489,9 @@ class AddMemberModal(discord.ui.Modal, title="Adicionar Membro ao Ticket"):
         raw = self.member_input.value.strip()
         uid = _parse_id(raw)
         if not uid or not interaction.guild:
-            return await interaction.response.send_message("❌ ID de usuário inválido.", ephemeral=True)
+            return await interaction.response.send_message(
+                "❌ ID de usuário inválido.", ephemeral=True
+            )
 
         target = interaction.guild.get_member(uid)
         if not target:
@@ -411,7 +501,9 @@ class AddMemberModal(discord.ui.Modal, title="Adicionar Membro ao Ticket"):
                 target = None
 
         if not target:
-            return await interaction.response.send_message("❌ Membro não encontrado no servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "❌ Membro não encontrado no servidor.", ephemeral=True
+            )
 
         try:
             await self.channel.set_permissions(
@@ -422,9 +514,13 @@ class AddMemberModal(discord.ui.Modal, title="Adicionar Membro ao Ticket"):
                 attach_files=True,
                 reason=f"Adicionado ao ticket por {interaction.user}",
             )
-            await interaction.response.send_message(f"✅ {target.mention} foi adicionado ao ticket com sucesso!")
+            await interaction.response.send_message(
+                f"✅ {target.mention} foi adicionado ao ticket com sucesso!"
+            )
         except discord.Forbidden:
-            await interaction.response.send_message("❌ Sem permissão para alterar permissões deste canal.", ephemeral=True)
+            await interaction.response.send_message(
+                "❌ Sem permissão para alterar permissões deste canal.", ephemeral=True
+            )
 
 
 class TicketRatingView(discord.ui.LayoutView):
@@ -449,7 +545,9 @@ class TicketRatingView(discord.ui.LayoutView):
         self.rated = False
         self.buttons: list[discord.ui.Button] = []
         for n in range(1, 6):
-            btn = discord.ui.Button(label=str(n), emoji="⭐", style=discord.ButtonStyle.secondary)
+            btn = discord.ui.Button(
+                label=str(n), emoji="⭐", style=discord.ButtonStyle.secondary
+            )
             btn.callback = self._make_rating_callback(n)
             self.buttons.append(btn)
         self._render(
@@ -465,7 +563,9 @@ class TicketRatingView(discord.ui.LayoutView):
             items.append(discord.ui.File(f"attachment://{self.transcript_filename}"))
         items.extend(
             [
-                discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
+                discord.ui.Separator(
+                    visible=True, spacing=discord.SeparatorSpacing.small
+                ),
                 discord.ui.ActionRow(*self.buttons),
             ]
         )
@@ -474,7 +574,9 @@ class TicketRatingView(discord.ui.LayoutView):
     def _make_rating_callback(self, stars: int):
         async def callback(interaction: discord.Interaction):
             if self.rated:
-                return await interaction.response.send_message("Você já enviou sua avaliação.", ephemeral=True)
+                return await interaction.response.send_message(
+                    "Você já enviou sua avaliação.", ephemeral=True
+                )
 
             self.rated = True
             for btn in self.buttons:
@@ -484,7 +586,9 @@ class TicketRatingView(discord.ui.LayoutView):
 
             # Atualiza nota no banco de dados
             if self.ticket_number:
-                t = await Ticket.filter(guild_id=self.guild_id, ticket_number=self.ticket_number).first()
+                t = await Ticket.filter(
+                    guild_id=self.guild_id, ticket_number=self.ticket_number
+                ).first()
                 if t:
                     t.rating = stars
                     await t.save(update_fields=["rating"])
@@ -523,7 +627,9 @@ class TicketRatingView(discord.ui.LayoutView):
             ),
             color=FEEDBACK_COLOR,
         )
-        embed.set_footer(text=f"ID do Staff: {self.staff_id or 'N/A'} | ID do Usuário: {user.id} | {now}")
+        embed.set_footer(
+            text=f"ID do Staff: {self.staff_id or 'N/A'} | ID do Usuário: {user.id} | {now}"
+        )
         try:
             await ch.send(embed=embed)
         except discord.HTTPException:
@@ -551,9 +657,13 @@ class TicketPanel(discord.ui.LayoutView):
         )
         select.callback = self.on_select
 
-        items: list[discord.ui.Item] = [discord.ui.TextDisplay(f"# {title}\n\n{description}")]
+        items: list[discord.ui.Item] = [
+            discord.ui.TextDisplay(f"# {title}\n\n{description}")
+        ]
         if image_url and image_url.strip():
-            items.append(discord.ui.MediaGallery(discord.MediaGalleryItem(image_url.strip())))
+            items.append(
+                discord.ui.MediaGallery(discord.MediaGalleryItem(image_url.strip()))
+            )
         items += [
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small),
             discord.ui.ActionRow(select),
@@ -563,7 +673,10 @@ class TicketPanel(discord.ui.LayoutView):
 
     @classmethod
     async def build_for_guild(
-        cls, guild: discord.Guild, image_url: str | None = None, color: int | None = None
+        cls,
+        guild: discord.Guild,
+        image_url: str | None = None,
+        color: int | None = None,
     ) -> "TicketPanel":
         runtime = get_runtime_settings(guild.id)
         tz = await get_guild_timezone(guild.id)
@@ -583,7 +696,11 @@ class TicketPanel(discord.ui.LayoutView):
     async def _reset(self, interaction: discord.Interaction):
         if interaction.message:
             try:
-                view = await TicketPanel.build_for_guild(interaction.guild) if interaction.guild else TicketPanel()
+                view = (
+                    await TicketPanel.build_for_guild(interaction.guild)
+                    if interaction.guild
+                    else TicketPanel()
+                )
                 await interaction.message.edit(view=view)
             except discord.HTTPException:
                 pass
@@ -591,7 +708,9 @@ class TicketPanel(discord.ui.LayoutView):
     async def on_select(self, interaction: discord.Interaction):
         guild = interaction.guild
         if not guild or not isinstance(interaction.user, discord.Member):
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
         if not await require_module_enabled(interaction, "tickets"):
             await self._reset(interaction)
             return
@@ -603,7 +722,10 @@ class TicketPanel(discord.ui.LayoutView):
 
         config = await get_guild_config(guild.id)
         runtime = get_runtime_settings(guild.id)
-        cat_id = _parse_id(runtime.get("ticket_categories", {}).get(val)) or config.ticket_category_id
+        cat_id = (
+            _parse_id(runtime.get("ticket_categories", {}).get(val))
+            or config.ticket_category_id
+        )
         category = guild.get_channel(cat_id) if cat_id else None
 
         if not isinstance(category, discord.CategoryChannel):
@@ -613,7 +735,11 @@ class TicketPanel(discord.ui.LayoutView):
                 ephemeral=True,
             )
 
-        support_role = guild.get_role(config.ticket_support_role_id) if config.ticket_support_role_id else None
+        support_role = (
+            guild.get_role(config.ticket_support_role_id)
+            if config.ticket_support_role_id
+            else None
+        )
         num = _next_ticket_number(category)
 
         try:
@@ -635,23 +761,37 @@ class TicketPanel(discord.ui.LayoutView):
                 status="open",
             )
 
-            embed = _build_ticket_open_embed(interaction.user, num, cat_label, cat_emoji, channel.created_at)
-            mention = f"{support_role.mention} {interaction.user.mention}" if support_role else interaction.user.mention
+            embed = _build_ticket_open_embed(
+                interaction.user, num, cat_label, cat_emoji, channel.created_at
+            )
+            mention = (
+                f"{support_role.mention} {interaction.user.mention}"
+                if support_role
+                else interaction.user.mention
+            )
             controls = TicketControls(
-                bot=interaction.client, opener_id=interaction.user.id, support_role_id=config.ticket_support_role_id, ticket_number=num
+                bot=interaction.client,
+                opener_id=interaction.user.id,
+                support_role_id=config.ticket_support_role_id,
+                ticket_number=num,
             )
             await channel.send(
                 content=mention,
                 embed=embed,
                 view=controls,
-                allowed_mentions=discord.AllowedMentions(users=True, roles=bool(support_role), everyone=False),
+                allowed_mentions=discord.AllowedMentions(
+                    users=True, roles=bool(support_role), everyone=False
+                ),
             )
             await self._reset(interaction)
-            await interaction.response.send_message(f"Ticket **#{num}** criado: {channel.mention}", ephemeral=True)
+            await interaction.response.send_message(
+                f"Ticket **#{num}** criado: {channel.mention}", ephemeral=True
+            )
         except discord.Forbidden:
             await self._reset(interaction)
             await interaction.response.send_message(
-                "Não tenho permissão para criar canais. Verifique Manage Channels.", ephemeral=True
+                "Não tenho permissão para criar canais. Verifique Manage Channels.",
+                ephemeral=True,
             )
 
 
@@ -669,11 +809,17 @@ class TicketControls(discord.ui.View):
         self.support_role_id = support_role_id
         self.ticket_number = ticket_number
 
-    async def _context(self, interaction: discord.Interaction) -> tuple[bool, int | None, int | None]:
+    async def _context(
+        self, interaction: discord.Interaction
+    ) -> tuple[bool, int | None, int | None]:
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return False, None, None
 
-        topic = interaction.channel.topic if isinstance(interaction.channel, discord.TextChannel) else None
+        topic = (
+            interaction.channel.topic
+            if isinstance(interaction.channel, discord.TextChannel)
+            else None
+        )
         opener_id, _ = _parse_topic(topic)
         if opener_id is None:
             opener_id = self.opener_id
@@ -683,34 +829,59 @@ class TicketControls(discord.ui.View):
             config = await get_guild_config(interaction.guild.id)
             support_role_id = config.ticket_support_role_id
 
-        allowed = (opener_id is not None and interaction.user.id == opener_id) or _is_staff(
-            interaction.user, support_role_id
-        )
+        allowed = (
+            opener_id is not None and interaction.user.id == opener_id
+        ) or _is_staff(interaction.user, support_role_id)
         return allowed, opener_id, support_role_id
 
-    @discord.ui.button(label="Fechar ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="ticket:close")
-    async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+    @discord.ui.button(
+        label="Fechar ticket",
+        style=discord.ButtonStyle.danger,
+        emoji="🔒",
+        custom_id="ticket:close",
+    )
+    async def close_ticket(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
         if not await require_module_enabled(interaction, "tickets"):
             return
         allowed, opener_id, support_role_id = await self._context(interaction)
-        if not allowed or not interaction.guild or not isinstance(interaction.user, discord.Member):
+        if (
+            not allowed
+            or not interaction.guild
+            or not isinstance(interaction.user, discord.Member)
+        ):
             return await interaction.response.send_message(
                 "Somente quem abriu ou a equipe de suporte pode fechar.", ephemeral=True
             )
 
-        channel = interaction.channel if isinstance(interaction.channel, discord.TextChannel) else None
+        channel = (
+            interaction.channel
+            if isinstance(interaction.channel, discord.TextChannel)
+            else None
+        )
         if channel and channel.id in _CLOSING_CHANNELS:
-            return await interaction.response.send_message("Este ticket já está sendo fechado.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Este ticket já está sendo fechado.", ephemeral=True
+            )
 
         if channel:
             _CLOSING_CHANNELS.add(channel.id)
 
         try:
-            staff = await _find_staff(channel, support_role_id, opener_id, interaction.user) if channel else None
+            staff = (
+                await _find_staff(channel, support_role_id, opener_id, interaction.user)
+                if channel
+                else None
+            )
             num_match = re.search(r"\d+", channel.name) if channel else None
-            ticket_num = int(num_match.group()) if num_match else (self.ticket_number or 0)
+            ticket_num = (
+                int(num_match.group()) if num_match else (self.ticket_number or 0)
+            )
 
-            await interaction.response.send_message("O ticket será arquivado e fechado em 5 segundos...", ephemeral=True)
+            await interaction.response.send_message(
+                "O ticket será arquivado e fechado em 5 segundos...", ephemeral=True
+            )
 
             tz = await get_guild_timezone(interaction.guild.id)
             closed_str = format_now(tz, "%d/%m/%Y %H:%M:%S")
@@ -733,7 +904,9 @@ class TicketControls(discord.ui.View):
                         author = f"{msg.author} ({msg.author.id})"
                         content = msg.clean_content or "[Sem conteúdo de texto]"
                         if msg.attachments:
-                            content += " | Anexos: " + ", ".join(a.url for a in msg.attachments)
+                            content += " | Anexos: " + ", ".join(
+                                a.url for a in msg.attachments
+                            )
                         transcript_lines.append(f"[{ts}] {author}: {content}")
                 except Exception:
                     transcript_lines.append("[Aviso: histórico parcialmente coletado]")
@@ -744,7 +917,15 @@ class TicketControls(discord.ui.View):
             if channel:
                 ticket_rec = await Ticket.filter(channel_id=channel.id).first()
                 if not ticket_rec and opener_id:
-                    ticket_rec = await Ticket.filter(guild_id=interaction.guild.id, opener_id=opener_id, status="open").order_by("-id").first()
+                    ticket_rec = (
+                        await Ticket.filter(
+                            guild_id=interaction.guild.id,
+                            opener_id=opener_id,
+                            status="open",
+                        )
+                        .order_by("-id")
+                        .first()
+                    )
                 if ticket_rec:
                     ticket_rec.status = "closed"
                     ticket_rec.closed_at = discord.utils.utcnow()
@@ -769,14 +950,21 @@ class TicketControls(discord.ui.View):
                     color=PANEL_COLOR,
                     timestamp=discord.utils.utcnow(),
                 )
-                file = discord.File(io.BytesIO(transcript_bytes), filename=f"transcript-ticket-{ticket_num}.txt")
+                file = discord.File(
+                    io.BytesIO(transcript_bytes),
+                    filename=f"transcript-ticket-{ticket_num}.txt",
+                )
                 try:
                     await log_channel.send(embed=log_embed, file=file)
                 except discord.HTTPException:
                     pass
 
             # Envia avaliação por DM para quem abriu
-            if opener_id is not None and (opener := await _resolve_user(interaction.client, interaction.guild, opener_id)):
+            if opener_id is not None and (
+                opener := await _resolve_user(
+                    interaction.client, interaction.guild, opener_id
+                )
+            ):
                 dm_filename = f"seu-ticket-{ticket_num}.txt"
                 view = TicketRatingView(
                     bot=interaction.client,
@@ -788,7 +976,9 @@ class TicketControls(discord.ui.View):
                     transcript_filename=dm_filename,
                 )
                 try:
-                    dm_file = discord.File(io.BytesIO(transcript_bytes), filename=dm_filename)
+                    dm_file = discord.File(
+                        io.BytesIO(transcript_bytes), filename=dm_filename
+                    )
                     await opener.send(view=view, file=dm_file)
                 except discord.HTTPException:
                     pass
@@ -796,24 +986,36 @@ class TicketControls(discord.ui.View):
             await asyncio.sleep(5)
             if channel:
                 try:
-                    await channel.delete(reason=f"Ticket fechado por {interaction.user} ({interaction.user.id})")
+                    await channel.delete(
+                        reason=f"Ticket fechado por {interaction.user} ({interaction.user.id})"
+                    )
                 except discord.HTTPException:
                     pass
         finally:
             if channel:
                 _CLOSING_CHANNELS.discard(channel.id)
 
-    @discord.ui.button(label="Adicionar membro", style=discord.ButtonStyle.secondary, emoji="➕", custom_id="ticket:add_member")
-    async def add_member(self, interaction: discord.Interaction, button: discord.ui.Button):
+    @discord.ui.button(
+        label="Adicionar membro",
+        style=discord.ButtonStyle.secondary,
+        emoji="➕",
+        custom_id="ticket:add_member",
+    )
+    async def add_member(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
         if not await require_module_enabled(interaction, "tickets"):
             return
         allowed, _, _ = await self._context(interaction)
         if not allowed:
             return await interaction.response.send_message(
-                "Somente quem abriu ou a equipe de suporte pode adicionar membros.", ephemeral=True
+                "Somente quem abriu ou a equipe de suporte pode adicionar membros.",
+                ephemeral=True,
             )
         if not isinstance(interaction.channel, discord.TextChannel):
-            return await interaction.response.send_message("Canal inválido.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Canal inválido.", ephemeral=True
+            )
         await interaction.response.send_modal(AddMemberModal(interaction.channel))
 
 
@@ -851,7 +1053,9 @@ class PublishPanelModal(discord.ui.Modal, title="Configurar e Publicar Painel"):
 
     async def on_submit(self, interaction: discord.Interaction):
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
 
         feedback_id = _parse_id(self.feedback_channel_input.value)
         ranking_id = _parse_id(self.ranking_channel_input.value)
@@ -859,7 +1063,8 @@ class PublishPanelModal(discord.ui.Modal, title="Configurar e Publicar Painel"):
 
         if self.image_url_input.value.strip() and not image_url:
             return await interaction.response.send_message(
-                "A URL da imagem precisa começar com `https://` ou `http://`.", ephemeral=True
+                "A URL da imagem precisa começar com `https://` ou `http://`.",
+                ephemeral=True,
             )
 
         save_runtime_settings(
@@ -868,11 +1073,15 @@ class PublishPanelModal(discord.ui.Modal, title="Configurar e Publicar Painel"):
             ranking_channel_id=ranking_id,
             image_url=image_url,
         )
-        panel_view = await TicketPanel.build_for_guild(interaction.guild, image_url=image_url)
+        panel_view = await TicketPanel.build_for_guild(
+            interaction.guild, image_url=image_url
+        )
         await interaction.response.send_message(view=panel_view)
 
         if ranking_id and isinstance(interaction.client, commands.Bot):
-            await sync_ranking_channel(interaction.client, self.guild_id, force_new=True)
+            await sync_ranking_channel(
+                interaction.client, self.guild_id, force_new=True
+            )
 
 
 class Tickets(commands.Cog):
@@ -883,14 +1092,22 @@ class Tickets(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
-        if message.author.bot or not message.guild or not isinstance(message.channel, discord.TextChannel):
+        if (
+            message.author.bot
+            or not message.guild
+            or not isinstance(message.channel, discord.TextChannel)
+        ):
             return
         if not isinstance(message.author, discord.Member):
             return
         if not await is_module_enabled(message.guild.id, "tickets"):
             return
         opener_id, claimed_staff_id = _parse_topic(message.channel.topic)
-        if opener_id is None or claimed_staff_id is not None or message.author.id == opener_id:
+        if (
+            opener_id is None
+            or claimed_staff_id is not None
+            or message.author.id == opener_id
+        ):
             return
 
         config = await get_guild_config(message.guild.id)
@@ -904,43 +1121,66 @@ class Tickets(commands.Cog):
             await message.channel.send(embed=embed)
             await sync_ranking_channel(self.bot, message.guild.id)
 
-    async def build_panel_embed(self, guild_id: int, image_url: str | None = None) -> discord.Embed:
+    async def build_panel_embed(
+        self, guild_id: int, image_url: str | None = None
+    ) -> discord.Embed:
         config = await get_guild_config(guild_id)
         runtime = get_runtime_settings(guild_id)
         color = getattr(config, "ticket_panel_color", None)
         embed = discord.Embed(
             title=getattr(config, "ticket_panel_title", None) or DEFAULT_PANEL_TITLE,
-            description=getattr(config, "ticket_panel_desc", None) or DEFAULT_PANEL_DESC,
+            description=getattr(config, "ticket_panel_desc", None)
+            or DEFAULT_PANEL_DESC,
             color=color if color is not None else PANEL_COLOR,
         )
         footer = getattr(config, "ticket_panel_footer", None) or DEFAULT_PANEL_FOOTER
-        embed.set_footer(text=footer, icon_url=getattr(config, "ticket_panel_footer_icon", None))
-        if img := (image_url or runtime.get("image_url") or getattr(config, "ticket_panel_image", None)):
+        embed.set_footer(
+            text=footer, icon_url=getattr(config, "ticket_panel_footer_icon", None)
+        )
+        if img := (
+            image_url
+            or runtime.get("image_url")
+            or getattr(config, "ticket_panel_image", None)
+        ):
             embed.set_image(url=img)
         if thumb := getattr(config, "ticket_panel_thumbnail", None):
             embed.set_thumbnail(url=thumb)
         return embed
 
-    @app_commands.command(name="ticket_painel", description="Publica o painel customizado para abrir tickets.")
+    @app_commands.command(
+        name="ticket_painel",
+        description="Publica o painel customizado para abrir tickets.",
+    )
     async def ticket_painel(self, interaction: discord.Interaction):
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
         if not await require_module_enabled(interaction, "tickets"):
             return
         modal = PublishPanelModal(self, interaction.guild.id)
         await interaction.response.send_modal(modal)
 
-    @app_commands.command(name="ticket_ranking", description="Envia ou atualiza o ranking da staff no canal configurado.")
+    @app_commands.command(
+        name="ticket_ranking",
+        description="Envia ou atualiza o ranking da staff no canal configurado.",
+    )
     async def ticket_ranking(self, interaction: discord.Interaction):
         if not interaction.guild:
-            return await interaction.response.send_message("Use em um servidor.", ephemeral=True)
+            return await interaction.response.send_message(
+                "Use em um servidor.", ephemeral=True
+            )
         if not await require_module_enabled(interaction, "tickets"):
             return
         msg = await sync_ranking_channel(self.bot, interaction.guild.id, force_new=True)
         if msg:
-            await interaction.response.send_message(f"Ranking atualizado em {msg.channel.mention}.", ephemeral=True)
+            await interaction.response.send_message(
+                f"Ranking atualizado em {msg.channel.mention}.", ephemeral=True
+            )
         else:
-            await interaction.response.send_message(embed=await build_ranking_embed(interaction.guild.id), ephemeral=True)
+            await interaction.response.send_message(
+                embed=await build_ranking_embed(interaction.guild.id), ephemeral=True
+            )
 
 
 async def setup(bot):

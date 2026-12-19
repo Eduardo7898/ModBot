@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
 import discord
+
+from modbot.utils.json_store import atomic_write_json
+
+_log = logging.getLogger(__name__)
 
 DEFAULT_STATUS = "online"
 DEFAULT_ACTIVITY_TYPE = "streaming"
@@ -96,8 +101,7 @@ def save_presence_settings(
             current["phrases"] = cleaned
 
     path = _config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_json(path, current)
     return current
 
 
@@ -117,8 +121,8 @@ def get_system_color() -> int:
                 raw = loaded.get("system_color")
                 if isinstance(raw, int) and 0 <= raw <= 0xFFFFFF:
                     return raw
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("Falha ao ler system_color de %s: %s", path, exc)
     return DEFAULT_SYSTEM_COLOR
 
 
@@ -133,8 +137,7 @@ def save_system_color(color: int) -> int:
         except Exception:
             raw = {}
     raw["system_color"] = color
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_json(path, raw)
     return color
 
 

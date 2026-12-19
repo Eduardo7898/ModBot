@@ -35,14 +35,23 @@ class SystemHealth(commands.Cog):
         self.latest_report: SystemHealthReport | None = None
         self.history: deque[SystemHealthReport] = deque(maxlen=20)
         self.current_progress: str | None = None
+        self._http_session: aiohttp.ClientSession | None = None
+        self._last_all_ok: bool | None = None
+        self._checks_since_info_log: int = 0
 
     async def cog_load(self) -> None:
+        if self._http_session is None or self._http_session.closed:
+            timeout = aiohttp.ClientTimeout(total=5)
+            self._http_session = aiohttp.ClientSession(timeout=timeout)
         if not self.health_loop.is_running():
             self.health_loop.start()
 
     async def cog_unload(self) -> None:
         if self.health_loop.is_running():
             self.health_loop.cancel()
+        if self._http_session is not None and not self._http_session.closed:
+            await self._http_session.close()
+        self._http_session = None
 
     async def _check_database(self) -> tuple[bool, str]:
         try:
@@ -50,7 +59,10 @@ class SystemHealth(commands.Cog):
             await conn.execute_query("SELECT 1")
             return True, "🟢 **Banco de Dados (SQLite/Tortoise):** Conectado"
         except Exception as exc:
-            return False, f"🔴 **Banco de Dados (SQLite/Tortoise):** Falha ({type(exc).__name__})"
+            return (
+                False,
+                f"🔴 **Banco de Dados (SQLite/Tortoise):** Falha ({type(exc).__name__})",
+            )
 
     def _check_discord(self) -> tuple[bool, str]:
         if not self.bot.is_ready() or self.bot.is_closed() or self.bot.user is None:
@@ -61,15 +73,21 @@ class SystemHealth(commands.Cog):
         return True, f"🟢 **API do Discord:** Online (`{latency_ms}ms`)"
 
     async def _check_roblox(self) -> tuple[bool, str]:
-        timeout = aiohttp.ClientTimeout(total=5)
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.get("https://users.roblox.com/v1/users/1") as resp:
-                    if resp.status == 200:
-                        return True, "🟢 **API do Roblox:** Online"
-                    return False, f"🔴 **API do Roblox:** Falha (`HTTP {resp.status}`)"
+            if self._http_session is None or self._http_session.closed:
+                timeout = aiohttp.ClientTimeout(total=5)
+                self._http_session = aiohttp.ClientSession(timeout=timeout)
+            async with self._http_session.get(
+                "https://users.roblox.com/v1/users/1"
+            ) as resp:
+                if resp.status == 200:
+                    return True, "🟢 **API do Roblox:** Online"
+                return False, f"🔴 **API do Roblox:** Falha (`HTTP {resp.status}`)"
         except Exception as exc:
-            return False, f"🔴 **API do Roblox:** Falha de conexão ({type(exc).__name__})"
+            return (
+                False,
+                f"🔴 **API do Roblox:** Falha de conexão ({type(exc).__name__})",
+            )
 
     def _check_cogs(self) -> tuple[bool, str]:
         cogs_dir = Path(__file__).parent
@@ -79,12 +97,17 @@ class SystemHealth(commands.Cog):
             if not p.name.startswith("_")
         )
         loaded = set(self.bot.extensions.keys())
-        missing = [ext.removeprefix("modbot.cogs.") for ext in expected if ext not in loaded]
+        missing = [
+            ext.removeprefix("modbot.cogs.") for ext in expected if ext not in loaded
+        ]
         total = len(expected)
         active = total - len(missing)
         if not missing:
             return True, f"🟢 **Cogs Ativas:** `{active}/{total}` carregadas"
-        return False, f"🔴 **Cogs Ativas:** `{active}/{total}` (falha em: `{', '.join(missing)}`)"
+        return (
+            False,
+            f"🔴 **Cogs Ativas:** `{active}/{total}` (falha em: `{', '.join(missing)}`)",
+        )
 
     async def run_checks(self, on_progress=None) -> SystemHealthReport:
         """Executa todas as verificações com progresso descritivo e atualiza `latest_report`."""
@@ -95,27 +118,26 @@ class SystemHealth(commands.Cog):
             if on_progress is not None:
                 await on_progress(step_msg)
 
-        await _notify("⏳ **1/4** Testando conexão com o **Banco de Dados (SQLite/Tortoise)**...")
+        await _notify(
+            "⏳ **1/4** Testando conexão com o **Banco de Dados (SQLite/Tortoise)**..."
+        )
         db_ok, db_msg = await self._check_database()
         steps.append(db_msg)
 
         await _notify(
-            "\n".join(steps)
-            + "\n⏳ **2/4** Validando saúde da **API do Discord**..."
+            "\n".join(steps) + "\n⏳ **2/4** Validando saúde da **API do Discord**..."
         )
         discord_ok, discord_msg = self._check_discord()
         steps.append(discord_msg)
 
         await _notify(
-            "\n".join(steps)
-            + "\n⏳ **3/4** Testando acesso à **API do Roblox**..."
+            "\n".join(steps) + "\n⏳ **3/4** Testando acesso à **API do Roblox**..."
         )
         rblx_ok, rblx_msg = await self._check_roblox()
         steps.append(rblx_msg)
 
         await _notify(
-            "\n".join(steps)
-            + "\n⏳ **4/4** Verificando **Cogs Ativas** do sistema..."
+            "\n".join(steps) + "\n⏳ **4/4** Verificando **Cogs Ativas** do sistema..."
         )
         cogs_ok, cogs_msg = self._check_cogs()
         steps.append(cogs_msg)
@@ -133,10 +155,18 @@ class SystemHealth(commands.Cog):
         ts = local_dt.strftime("%Y-%m-%d %H:%M:%S")
         header = "OK" if report.all_ok else "FALHA"
         block = f"[{ts}] Health Check ({header})\n" + "\n".join(report.details)
-        if report.all_ok:
-            _log.info("Health Check concluído:\n%s", block)
-        else:
+        status_changed = self._last_all_ok != report.all_ok
+        self._last_all_ok = report.all_ok
+        self._checks_since_info_log += 1
+
+        if not report.all_ok:
             _log.warning("Health Check detectou falha:\n%s", block)
+            self._checks_since_info_log = 0
+        elif status_changed or self._checks_since_info_log >= 20:
+            _log.info("Health Check concluído:\n%s", block)
+            self._checks_since_info_log = 0
+        else:
+            _log.debug("Health Check OK (%s)", ts)
         return report
 
     @tasks.loop(seconds=90)

@@ -11,11 +11,14 @@ import base64
 import getpass
 import hashlib
 import hmac
+import logging
 import os
 import platform
 import secrets
 import uuid
 from pathlib import Path
+
+_log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path(os.getenv("MODBOT_CONFIG_DIR", str(Path.home() / ".modbot")))
 CONFIG_FILE = CONFIG_DIR / "config.enc"
@@ -74,8 +77,8 @@ def _get_device_seed() -> bytes:
                 decrypt_data(content, seed=legacy_seed)
                 _save_seed(legacy_seed)
                 return legacy_seed
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.debug("Não foi possível migrar seed legada: %s", exc)
 
     # Gera semente permanente e criptograficamente segura
     new_seed = secrets.token_hex(32).encode("utf-8")
